@@ -123,7 +123,8 @@ static bool acikEsc = false, acikFare = false; // they were down at the last loo
 static UINT_PTR acikSaat = 0;
 #ifdef JJ_DENETIM
 static const AcikGirdi* denemeAcik = nullptr; // check build: what is seen there; it never looks at the keys of whoever sits here
-static bool denemeVar = false;                // a notice is on the screen
+static bool denemeVar = false;                // a notice is on the screen, although it was taken back or is over
+static bool denemeEkran = true;               // the one that was just given is on the screen
 static int denemeIstendi = 0;                 // how often the keyboard was asked for
 #endif
 static bool bildirimMi(HWND h) { // a notice of Windows, ours or another one. Its title is in the language of Windows, so it is known by its program and its size: the list of all notices is as high as the screen
@@ -153,6 +154,12 @@ static bool bildirimVar() { // one is on the screen
   }
   return false;
 }
+static bool haberEkranda() { // the one that Windows says it shows
+#ifdef JJ_DENETIM
+  if (denemeKay) return denemeEkran;
+#endif
+  return bildirimVar();
+}
 // On Windows 10 and its servers a notice that was taken back stays now and then, and saying it again does nothing: for Windows it has gone. It goes with its icon. Once for each opening, and only if one stands there
 static void haberKaldir(ULONGLONG simdi) {
   const ULONGLONG ms = simdi - haberCekAn;
@@ -160,7 +167,7 @@ static void haberKaldir(ULONGLONG simdi) {
   if (haberBakis == 2) {
     haberBakis = 0;
     kayit("bildirim: simge yenilendikten sonra ekranda %d", (int)bildirimVar());
-  } else if (ms > 3000) haberBakis = 0;
+  } else if (ms > 3000) haberBakis = 0, haberAlinan = 0;
   else if (bildirimVar()) {
     haberBakis = 2;
     haberCekAn = simdi;

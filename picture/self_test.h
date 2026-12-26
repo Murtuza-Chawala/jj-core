@@ -1158,7 +1158,8 @@ static int kendiniDene(const std::wstring& yol) {
     auto tikla = [&] { ileti(WM_APP + 7, 0, NIN_BALLOONUSERCLICK); };
     auto temiz = [] { // nothing is said, nothing waits
       haberSira.clear();
-      haberVar = haberVerildi = false;
+      haberVar = haberVerildi = haberGec = false;
+      haberAlinan = 0;
       kutuDendi[0] = kutuDendi[1] = 0;
       kutuBorc = 0;
     };
@@ -1222,7 +1223,46 @@ static int kendiniDene(const std::wstring& yol) {
     bak("news of a message: a click opens the messages", hedef() == 1);
     bak("the notice belongs to the icon", haberSon.cbSize == sizeof tepsi && haberSon.hWnd == GetDesktopWindow() && haberSon.uID == 7);
     tepsi = simge;
-    bak("the notice itself", haberSon.uFlags == NIF_INFO && haberSon.dwInfoFlags == NIIF_USER && haberSon.szInfoTitle == std::wstring(L"JJ") && haberSon.szInfo == std::wstring(kutuYazi(1)));
+    { // the mark in the colour of the room
+      auto renkler = [](HICON i) { // the two colours that most of it has
+        std::map<uint32_t, int> say;
+        ICONINFO b{};
+        if (!i || !GetIconInfo(i, &b)) return std::vector<uint32_t>{};
+        BITMAP o{};
+        GetObjectW(b.hbmColor, sizeof o, &o);
+        BITMAPINFO bi{};
+        bi.bmiHeader = {sizeof bi.bmiHeader, o.bmWidth, -o.bmHeight, 1, 32};
+        std::vector<uint32_t> px((size_t)o.bmWidth * o.bmHeight);
+        const HDC dc = GetDC(nullptr);
+        GetDIBits(dc, b.hbmColor, 0, o.bmHeight, px.data(), &bi, DIB_RGB_COLORS);
+        ReleaseDC(nullptr, dc);
+        DeleteObject(b.hbmColor);
+        DeleteObject(b.hbmMask);
+        for (uint32_t p : px)
+          if (p >> 24 == 255) say[p & 0xFFFFFF]++;
+        std::vector<std::pair<int, uint32_t>> l;
+        for (auto& s : say) l.push_back({-s.second, s.first});
+        std::sort(l.begin(), l.end());
+        std::vector<uint32_t> r;
+        for (size_t n = 0; n < l.size() && n < 2 && o.bmWidth == GetSystemMetrics(SM_CXICON); n++) r.push_back(l[n].second);
+        std::sort(r.begin(), r.end());
+        return r;
+      };
+      auto ton = [](int r, float beyaz) {
+        uint32_t c = 0;
+        for (int k = 0; k < 3; k++) c = c << 8 | (uint32_t)lroundf(R4[r][k] + (255 - R4[r][k]) * beyaz);
+        return c;
+      };
+      bool hepsi = true;
+      for (int r = 0; r < 4; r++) {
+        std::vector<uint32_t> ol{ton(r, 0), ton(r, 0.45f)};
+        std::sort(ol.begin(), ol.end());
+        hepsi &= renkler(haberSimgesi(r)) == ol && haberSimgesi(r) == haberSimgesi(r);
+      }
+      const std::vector<uint32_t> oz = renkler(haberSimgesi(4));
+      bak("the mark in a notice: two tones of the colour of its room, and its own colours where it is about none", hepsi && oz.size() == 2 && (oz[0] & 255) > (oz[0] >> 16) && (oz[1] & 255) < (oz[1] >> 16) && haberSon.hBalloonIcon == haberSimgesi(1) && haberRengi(Haber{3, HB_SONUC}) == 3 && haberRengi(Haber{-1, HB_SORU}) == 0 && haberRengi(Haber{}) == 4);
+    }
+    bak("the notice itself", haberSon.uFlags == NIF_INFO && haberSon.dwInfoFlags == (NIIF_USER | NIIF_LARGE_ICON) && haberSon.szInfoTitle == std::wstring(L"JJ") && haberSon.szInfo == std::wstring(kutuYazi(1)));
     {
       auto acik = [](bool kayip, long long donus) {
         TakasAcik t;
@@ -1561,6 +1601,7 @@ static int kendiniDene(const std::wstring& yol) {
     haberVerildi = false;
     haberIleri();
     bak("one that waits says what is left", hedef() == 2 && haberSon.szInfo == std::wstring(kutuYazi(2)));
+    ileti(WM_APP + 7, 0, NIN_BALLOONSHOW);
     ileti(WM_APP + 12, 0, 2);
     bak("both were read, or another wallet: the notice is taken back", !haberVar && haberSon.uFlags == NIF_INFO && !*haberSon.szInfo && !*haberSon.szInfoTitle);
     ileti(WM_APP + 12, 3, 0);
@@ -2093,12 +2134,74 @@ static int kendiniDene(const std::wstring& yol) {
         kapat_();
         haberVer(3, L"x", L"y");
         ac();
-        const bool erken2 = !geriAlindi();
         kapat_();
-        const bool kapandi2 = geriAlindi() && !haberVar;
-        haberVer(3, L"x", L"y");
+        const bool erken2 = !geriAlindi() && !haberVar;
         goster();
-        bak("closed before that: taken back with the closing, and the next one stays", erken2 && kapandi2 && haberVar && !geriAlindi() && !kondu(400));
+        bak("closed before that: taken back all the same when Windows shows it, and not before", erken2 && geriAlindi());
+        haberVer(3, L"x", L"y");
+        ac();
+        kapat_();
+        haberVer(3, L"x", L"z");
+        goster();
+        bak("another one was given meanwhile: that one stays", haberVar && haberVerildi && !geriAlindi() && !kondu(400));
+        temiz();
+        // Windows says that it shows it, and it is not there yet
+        auto bekle = [&](auto ne) {
+          for (const ULONGLONG son = GetTickCount64() + 5000; !ne() && GetTickCount64() < son; Sleep(2))
+            while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
+          return ne();
+        };
+        denemeEkran = false;
+        haberVer(3, L"x", L"y");
+        haberVer(2, L"x", L"next");
+        goster();
+        ac();
+        haberCekBak(haberGorulduAn + 900);
+        const bool dahaYok = !haberVar && haberGec && !geriAlindi();
+        denemeEkran = true;
+        const bool gelince = bekle(geriAlindi) && !haberGec;
+        kapat_();
+        bak("Windows says it before the notice is there: taken back when it is", dahaYok && gelince);
+        temiz();
+        denemeEkran = false;
+        haberVer(3, L"x", L"y", HB_SONUC);
+        haberVer(2, L"x", L"next");
+        goster();
+        haberGeri(HB_SONUC, 3);
+        const bool sirada = !haberVar && haberSira.size() == 1 && !geriAlindi();
+        const ULONGLONG an = GetTickCount64();
+        const bool sonraki = bekle([] { return haberVar; });
+        const ULONGLONG gecti = GetTickCount64() - an;
+        denemeEkran = true;
+        bak("it never comes: after a second, and then the next one is given", sirada && sonraki && hedef() == 2 && gecti >= 700 && gecti < 4000);
+        temiz();
+        // it was taken back while nothing was open, and it stays
+        haberVer(3, L"x", L"y", HB_SONUC);
+        goster();
+        haberGeri(HB_SONUC, 3);
+        denemeVar = true;
+        ac();
+        const bool okundu2 = kondu(320);
+        kapat_();
+        ac();
+        const bool birKez = !kondu(320);
+        kapat_();
+        haberVer(3, L"x", L"y", HB_SONUC);
+        goster();
+        ac();
+        kapat_(); // before anybody looked
+        ac();
+        const bool cabuk = kondu(320);
+        kapat_();
+        haberVer(3, L"x", L"y", HB_SONUC);
+        goster();
+        haberGeri(HB_SONUC, 3);
+        haberAlinan -= 60000;
+        ac();
+        const bool eski = !kondu(320);
+        kapat_();
+        denemeVar = false;
+        bak("one that was taken back a moment before it opened, and stands there: with its icon too, once", okundu2 && birKez && cabuk && eski);
         temiz();
         haberVer(3, L"x", L"y");
         goster();
