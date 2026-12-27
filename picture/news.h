@@ -74,7 +74,9 @@ static bool haberGonder(const std::wstring& ust, const std::wstring& y, int renk
 static bool odaOnde();
 static void kutuKart(int& ne);
 static bool haberGec = false; // the one that was given last is to go, and Windows does not have it on the screen yet (haberCekBak)
-static ULONGLONG haberGorulduAn = 0, haberAlinan = 0; // when Windows said that it shows it · when one was taken back, as long as none was given since: it can have stayed
+static ULONGLONG haberGorulduAn = 0; // when Windows said that it shows it
+static int haberBakis = 0;           // 1: looked for on the screen, for it was taken back · 2: it stood there all the same, and the icon was put there anew
+static ULONGLONG haberCekAn = 0;     // since when
 static void haberIleri() { // the next one, if none is on the screen
   if (haberDurur || haberVerildi || (haberGec && haberGoruldu)) return; // one that is about to go: a second at most
   while (!haberSira.empty() && haberSira[0].bekledi && (haberSira[0].kutu & (HB_MESAJ | HB_MAIL)) && odaOnde()) { // a room is in front by now: a message or a mail is said there, as if it had just come. Its own room needs nothing more
@@ -87,7 +89,7 @@ static void haberIleri() { // the next one, if none is on the screen
   haberSira.erase(haberSira.begin());
   haberAn = GetTickCount64();
   haberGoruldu = haberGec = false; // it takes the place of the one that was to go
-  haberAlinan = 0;
+  haberBakis = 0;                  // what stands there from now on is this one
   haberVar = haberVerildi = true;
 }
 static void haberYeniden() { // the icon was put there again: what stood on the screen is gone with the old one. One of the swap desk is given again, for the desk says it only once
@@ -96,7 +98,6 @@ static void haberYeniden() { // the icon was put there again: what stood on the 
     haberVar = false;
   }
   haberVerildi = haberGec = false;
-  haberAlinan = 0;
   haberIleri();
 }
 static void haberBak(ULONGLONG simdi) { // Windows does not always say that a notice is over, and in its quiet time it does not show one: that must not hold up the others
@@ -114,16 +115,15 @@ static bool haberDuruyor(int kutu, int oda) { // one of these waits, or was give
 }
 // Windows shows a notice for as long as nobody moves the mouse, and it lies over the lowest rows of the icon's window and menu. So ours goes when one of them opens, and none comes until it is closed.
 // Nothing is lost: the row of a room says what is new there, and a result itself waits on. Not haberGeri: nothing was read. When nothing of ours is out, Windows is told nothing
-static int haberBakis = 0;       // 1: looked for on the screen, for it was taken back · 2: it stood there all the same, and the icon was put there anew
-static ULONGLONG haberCekAn = 0; // since when
 static void haberBosalt() {
   haberGec = false;
-  haberBakis = haberDurur ? 1 : 0;
-  haberCekAn = haberAlinan = GetTickCount64();
+  haberBakis = 1; // whatever it was taken back for: one that stays lies over everything that opens later, and over the next program
+  haberCekAn = GetTickCount64();
   const bool oldu = haberGonder(L"", L"");
   kayit("bildirim geri alindi: %d ms sonra, Windows gostermisti %d, kabul %d", (int)(GetTickCount64() - haberAn), (int)haberGoruldu, (int)oldu);
 }
 static bool bildirimVar(), haberEkranda();
+static void haberKaldir(ULONGLONG simdi);
 // One that was taken back before it was on the screen stayed for good on Windows 10, and Server 2025 says that it shows one up to 0.2 s before it does. So it goes when it is really there, or a second
 // after Windows has said so; and one that Windows shows only after the menu was closed goes then
 static void haberCekBak(ULONGLONG simdi) {
@@ -133,9 +133,10 @@ static void haberGitsin() {
   static UINT_PTR saat = 0;
   haberGec = true;
   haberCekBak(GetTickCount64());
-  if (haberGec && haberGoruldu && !saat) saat = SetTimer(nullptr, 0, 20, [](HWND, UINT, UINT_PTR no, DWORD) { // it goes on in the loop of a menu too
+  if ((haberBakis || haberGoruldu) && !saat) saat = SetTimer(nullptr, 0, 20, [](HWND, UINT, UINT_PTR no, DWORD) { // it goes on in the loop of a menu too
     haberCekBak(GetTickCount64());
-    if (haberGec && haberGoruldu) return;
+    haberKaldir(GetTickCount64());
+    if (haberBakis || (haberGec && haberGoruldu)) return;
     KillTimer(nullptr, no);
     saat = 0;
     haberIleri();
@@ -145,13 +146,7 @@ static void haberCek(bool resimde) { // resimde: the menu on the picture. Whoeve
   haberDurur++;
   auto ilk = [](const Haber& h) { return !h.kutu && h.oda < 0; };
   if (!resimde) haberSira.erase(std::remove_if(haberSira.begin(), haberSira.end(), ilk), haberSira.end());
-  if (!haberVar) {
-    if (haberAlinan && GetTickCount64() - haberAlinan < 60000) { // the last one was taken back a moment ago, and can stand there all the same
-      haberBakis = 1;
-      haberCekAn = GetTickCount64();
-    }
-    return;
-  }
+  if (!haberVar) return; // one that was taken back a moment ago is looked for all the same (haberBakis)
   const Haber h = haberBu;
   if (takasMi(h) && haberGoruldu && !haberVerildi && !bildirimVar()) return; // it was seen and has left the screen: it stays in the list of Windows, where a click still leads to the desk
   if (takasMi(h) || (resimde && haberVerildi && ilk(h))) haberSira.insert(haberSira.begin(), h); // said only once: given again after that, if it still holds (haberGeri)
@@ -159,9 +154,7 @@ static void haberCek(bool resimde) { // resimde: the menu on the picture. Whoeve
   haberVar = haberVerildi = false;
   haberGitsin();
 }
-static void haberSal() {
-  if (!--haberDurur) haberBakis = 0;
-} // the next one comes with haberBak: what was just chosen may take it back
+static void haberSal() { haberDurur--; } // the next one comes with haberBak: what was just chosen may take it back
 static void haberKapan() { // the program closes: its last words stand in a box, and no notice comes up beside it
   haberDurur++;
   haberSira.clear();

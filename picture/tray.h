@@ -160,14 +160,14 @@ static bool haberEkranda() { // the one that Windows says it shows
 #endif
   return bildirimVar();
 }
-// On Windows 10 and its servers a notice that was taken back stays now and then, and saying it again does nothing: for Windows it has gone. It goes with its icon. Once for each opening, and only if one stands there
+// On Windows 10 and its servers a notice that was taken back stays now and then, and saying it again does nothing: for Windows it has gone. It goes with its icon. Once for each that was taken back, and only if one stands there
 static void haberKaldir(ULONGLONG simdi) {
   const ULONGLONG ms = simdi - haberCekAn;
-  if (!haberDurur || !haberBakis || ms < 300) return; // it needs a moment to go, and one that was just given to come
+  if (!haberBakis || ms < (haberDurur || haberBakis == 2 ? 300 : 1000)) return; // it needs a moment to go. Nothing is open that it lies over: more of it, for the icon is better left alone
   if (haberBakis == 2) {
     haberBakis = 0;
     kayit("bildirim: simge yenilendikten sonra ekranda %d", (int)bildirimVar());
-  } else if (ms > 3000) haberBakis = 0, haberAlinan = 0;
+  } else if (ms > 3000) haberBakis = 0;
   else if (bildirimVar()) {
     haberBakis = 2;
     haberCekAn = simdi;
@@ -234,10 +234,7 @@ static void acikBasla(HWND pencere, bool resimde) {
   acikEsc = g.esc;
   acikFare = g.fare;
   acikOnde = (HWND)INVALID_HANDLE_VALUE; // whoever has the keyboard now is new
-  if (!acikSaat) acikSaat = SetTimer(nullptr, 0, 20, [](HWND, UINT, UINT_PTR, DWORD) {
-    haberKaldir(GetTickCount64());
-    acikBak();
-  }); // it goes on in the loop of a menu too
+  if (!acikSaat) acikSaat = SetTimer(nullptr, 0, 20, [](HWND, UINT, UINT_PTR, DWORD) { acikBak(); }); // it goes on in the loop of a menu too
 }
 static void acikBitti(HWND pencere) { // the window can go while a menu is open: which of them it was has to be said
   if (pencere) acikPencere = nullptr;
