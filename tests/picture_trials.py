@@ -233,7 +233,7 @@ def says(p, what, *parts):
 
 
 # Windows' own reader of pictures, on the screen made larger in three ways: small letters that are read wrong in one are often read right in another
-READER = r'''param([int]$x, [int]$y, [int]$w, [int]$h, $file)
+READER = r'''param([int]$x, [int]$y, [int]$w, [int]$h, $file, [int]$turned)
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $ErrorActionPreference = 'Stop'
 Add-Type -A System.Drawing, System.Runtime.WindowsRuntime
@@ -248,7 +248,14 @@ foreach ($k in 2, 3, 4) {
   $b = New-Object Drawing.Bitmap ($w * $k), ($h * $k)
   $g = [Drawing.Graphics]::FromImage($b)
   $g.InterpolationMode = 'HighQualityBicubic'
-  $g.DrawImage($a, 0, 0, $b.Width, $b.Height)
+  $c = New-Object Drawing.Imaging.ImageAttributes
+  if ($turned) {
+    $m = New-Object Drawing.Imaging.ColorMatrix
+    foreach ($i in 0, 1, 2) { foreach ($j in 0, 1, 2) { $m."Matrix$i$j" = [single](-(0.299, 0.587, 0.114)[$i]) } }
+    $m.Matrix40 = $m.Matrix41 = $m.Matrix42 = [single]1
+    $c.SetColorMatrix($m)
+  }
+  $g.DrawImage($a, (New-Object Drawing.Rectangle 0, 0, $b.Width, $b.Height), 0, 0, $a.Width, $a.Height, 'Pixel', $c)
   $b.Save($file)
   $f = Wait-For ([Windows.Storage.StorageFile]::GetFileFromPathAsync($file)) ([Windows.Storage.StorageFile])
   $s = Wait-For ($f.OpenAsync('Read')) ([Windows.Storage.Streams.IRandomAccessStream])
@@ -262,12 +269,12 @@ foreach ($k in 2, 3, 4) {
 '''
 
 
-def on_screen(x=0, y=0, width=None, height=None):
-    """what can be read in this part of the screen, once for each size. The photo goes at once: it is not for the report"""
+def on_screen(x=0, y=0, width=None, height=None, turned=False):
+    """what can be read in this part of the screen, once for each size. turned: in grey, with light and dark the other way round. The photo goes at once: it is not for the report"""
     script, photo = work / 'reader.ps1', work / 'reader.png'
     script.write_text(READER, encoding='utf-8-sig')
     try:
-        r = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(script), *map(str, (x, y, width or user.GetSystemMetrics(0), height or user.GetSystemMetrics(1), photo))],
+        r = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(script), *map(str, (x, y, width or user.GetSystemMetrics(0), height or user.GetSystemMetrics(1), photo, int(turned)))],
                            capture_output=True, timeout=60, creationflags=NO_WINDOW)
     finally:
         photo.unlink(missing_ok=True)
@@ -293,6 +300,8 @@ def alike(sentence, reading):
 
 def readable(sentence, seen):
     of = [(alike(sentence, x), x) for x in on_screen()]
+    if max(of)[0] < 0.85:  # it left out a whole address that stood there in light letters on dark, at each size and every time, and read it in dark letters on light
+        of += [(alike(sentence, x), x) for x in on_screen(turned=True)]
     best = max(of)
     print('    read:', ', '.join(f'{n:.2f}' for n, _ in of), '' if best[0] >= 0.85 or best[0] in seen else best[1][-900:], flush=True)
     seen.append(best[0])
@@ -1791,6 +1800,8 @@ def bought_meanwhile(p, node, mine):
                 answers(p, 'it goes on')
         c.said(not owner(node, MEANWHILE), 'the name is not bought yet')
         height = node.height()
+        shown = lambda: len(re.findall(r'(?:bildirim: Windows dedi|notice: Windows said) 0\b', written()))
+        before = shown()
         node.mines(True)
         step(p, 'a block comes', lambda: node.height() > height, 60)
         stands = CLOSING in c.windows(p.pid)  # first the window, then the log: the purchase needs some blocks more
@@ -1801,10 +1812,25 @@ def bought_meanwhile(p, node, mine):
     gone(p, CLOSING, 60)  # the question has no reason any more
     answers(p, 'and the picture is still there')
     c.said(owner(node, MEANWHILE) == raw[mine], 'the name belongs to who bought it', f'{owner(node, MEANWHILE)}')
+    if not NOT_TRIED:
+        step(p, 'a notice about it has come', lambda: shown() > before, 90)  # by the log: whether Windows has taken it away again by now is not asked
+        print(f'    on the screen: {[whose(h) for h in notices_there()]}', flush=True)
     o = room(p, 3)
     told(p, MEANWHILE)
+    if not NOT_TRIED:  # taken back as the room opened. One that stays lies over the window of the icon in every trial after this one (Server 2022, five runs)
+        step(p, 'the notice about it has gone', lambda: not notices_there(), 8)
     list_has_lines(p, o, 'its list has lines')
+    since = len(written())
     leave(p, o)
+    if not NOT_TRIED:  # a room fills the screen, and Windows may have held it back until now
+        time.sleep(6)
+        others, sentence = [], {'tr': f'Cüzdandan haber var: {TITLES[3]} odası.', 'en': f'News from the wallet: the {TITLES[3]} room.'}[language]
+        there = notices_on_the_screen(sentence, others)
+        c.said(there is None, 'and it does not stand there when the room was left', f'{there and whose(there)}')
+        after = re.split(r'(?:bildirim: Windows dedi|notice: Windows said) 0\b', written()[since:])
+        c.said(len(after) == 1 or re.search('bildirim geri alindi|notice taken back', after[-1]), 'one that came up after that was taken back', after[-1][-600:])
+        print(f'    {len(after) - 1} came up after it; other notices there: {others}', flush=True)
+        print('    its log: ' + ' / '.join([x for x in written().splitlines() if re.search('bildirim|notice|tray icon', x)][-6:]), flush=True)
 
 
 BROKEN = 42

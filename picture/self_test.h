@@ -1572,7 +1572,10 @@ static int kendiniDene(const std::wstring& yol) {
       while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
     bak("and are tried again by themselves", hedef() == 3 && haberSira.size() == 1);
     tepsiKoy();
-    bak("the icon was put there again: the next one at once", haberVar && hedef() == -1 && haberSira.empty());
+    const bool gorulmedi = haberVar && hedef() == 3 && haberSira.size() == 1; // nobody has seen it: the same one again
+    haberTiklandi(NIN_BALLOONSHOW);
+    tepsiKoy();
+    bak("the icon was put there again: the next one at once, but not before the one that was out has been seen", gorulmedi && haberVar && hedef() == -1 && haberSira.empty());
     temiz();
     haberVer(-1, L"desk", L"x", HB_TAKAS);
     haberVer(3, L"a", L"x");
@@ -2109,7 +2112,7 @@ static int kendiniDene(const std::wstring& yol) {
         ac();
         kapat_();
         haberVer(3, L"x", L"y");
-        bak("and when it is closed again: that would take the next one", haberVar && !kondu(400));
+        bak("and when it is closed again: that would take the next one", haberVar && !kondu(1020) && (goster(), !kondu(1020)) && !haberBakis);
         temiz();
         ac();
         bak("and when none of ours was out as it opened", !kondu(400) && !kondu(2000));
@@ -2122,6 +2125,141 @@ static int kendiniDene(const std::wstring& yol) {
         bak("its own timer looks", haberBakis == 2 && tepsiPencere && tepsiVar);
         kapat_();
         temiz();
+        // it was read while nothing was open, and it stays
+        auto okundu2 = [&] {
+          haberVer(3, L"x", L"y", HB_SONUC);
+          goster();
+          haberGeri(HB_SONUC, 3);
+        };
+        okundu2();
+        const bool erken3 = kondu(400), gider = kondu(1020);
+        ac();
+        const bool birKez = !kondu(1400) && !kondu(2000);
+        kapat_();
+        bak("one that was read and stands there all the same: it goes with its icon although nothing opens, once", !erken3 && gider && birKez);
+        temiz();
+        okundu2();
+        for (const ULONGLONG son = GetTickCount64() + 5000; haberBakis == 1 && GetTickCount64() < son; Sleep(2))
+          while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
+        bak("a timer looks for that one too", haberBakis == 2 && tepsiVar); // nobody opens anything
+        auto biter = [&] {
+          const UINT_PTR no = haberSaat;
+          for (const ULONGLONG son = GetTickCount64() + 5000; haberSaat && GetTickCount64() < son; Sleep(2))
+            while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
+          return no && !haberSaat && !haberBakis && !KillTimer(nullptr, no); // Windows does not know it any more
+        };
+        wcscpy_s(tepsi.szTip, L"x");
+        bak("and ends: the icon is not put there a second time", biter() && !wcscmp(tepsi.szTip, L"x") && tepsiVar);
+        denemeVar = false;
+        okundu2();
+        const bool basladi2 = haberSaat && haberBakis == 1;
+        haberCekAn -= 3500; // it was held up for so long
+        bak("it ends as well when nothing stands there", basladi2 && biter());
+        denemeVar = true;
+        temiz();
+        okundu2();
+        const bool ilkBakis = kondu(3500);
+        temiz();
+        bak("the first look comes late: it looks all the same", ilkBakis);
+        temiz();
+        okundu2();
+        ac();
+        const bool cabuk = kondu(320);
+        kapat_();
+        temiz();
+        haberVer(3, L"x", L"y", HB_SONUC);
+        goster();
+        ac();
+        kapat_(); // before anybody looked
+        const bool kapali = !kondu(400) && kondu(1020);
+        bak("the window opens or closes before anybody has looked: looked for all the same", cabuk && kapali);
+        temiz();
+        okundu2();
+        haberVer(2, L"x", L"next");
+        const bool dokunmaz = haberVar && !kondu(1020) && !kondu(2000);
+        goster();
+        bak("another one was given since, and comes up: what stands there is that one", dokunmaz && haberVar && !haberBakis && !geriAlindi() && !kondu(2000));
+        temiz();
+        okundu2();
+        haberVer(2, L"x", L"next");
+        ac();
+        const bool acikken = kondu(2000);
+        kapat_();
+        temiz();
+        okundu2();
+        haberVer(2, L"x", L"next");
+        haberBak(haberAn + 20000);
+        const bool simgeyle = kondu(20000) && haberVar && haberVerildi && haberBu.yazi == L"next" && haberSon.szInfo == std::wstring(L"next");
+        temiz();
+        okundu2();
+        haberVer(-1, L"x", L"asked", HB_SORU);
+        haberBak(haberAn + 20000);
+        const bool soru = kondu(20000) && haberVar && haberVerildi && haberBu.kutu == HB_SORU && haberSon.szInfo == std::wstring(L"asked") && haberSira.empty();
+        goster();
+        bak("another one was given and does not come up: the one before it is still looked for, and the icon takes the new one along", acikken && simgeyle && soru && haberVar && !haberBakis);
+        temiz();
+        haberVer(2, L"x", L"next");
+        haberBak(haberAn + 20000);
+        const bool bekler = haberVar && !haberVerildi;
+        wcscpy_s(haberSon.szInfo, L"-");
+        tepsiKoy(); // the taskbar is there anew
+        const bool yineVer = haberVerildi && haberSon.szInfo == std::wstring(L"next");
+        goster();
+        wcscpy_s(haberSon.szInfo, L"-");
+        tepsiKoy();
+        bak("one that nobody has seen is given to a new icon again, one that was seen is not", bekler && yineVer && haberSon.szInfo == std::wstring(L"-"));
+        temiz();
+        {
+          const RECT ekran{0, 0, 1024, 768}, sol{-1920, -200, 0, 880};
+          auto at = [](long x, long y) { return RECT{x, y, x + 396, y + 150}; };
+          bak("so much of a notice has to lie on its screen", gorunurMu(at(628, 570), ekran) && !gorunurMu(at(1024, 570), ekran) && !gorunurMu(at(628, 768), ekran) && !gorunurMu(at(1024 - 49, 570), ekran) && gorunurMu(at(1024 - 50, 570), ekran) &&
+                                                                !gorunurMu(at(628, 768 - 49), ekran) && gorunurMu(at(628, 768 - 50), ekran) && gorunurMu(at(-396, -200), sol) && gorunurMu(at(-50, 0), sol) && !gorunurMu(at(-49, 0), sol) && !gorunurMu(at(10, 0), sol));
+        }
+        // it left the screen long ago, and is read now
+        for (const UINT son : {NIN_BALLOONTIMEOUT, NIN_BALLOONHIDE})
+          for (const bool acildi : {false, true}) {
+            denemeVar = false;
+            haberVer(3, L"x", L"y", HB_SONUC);
+            goster();
+            ileti(WM_APP + 7, 0, son);
+            if (acildi) ac();
+            else haberGeri(HB_SONUC, 3);
+            denemeVar = true; // of another program
+            bak(acildi ? "the window opens when it had left the screen: the same" : "read when it had left the screen: taken out of the list, and the icon stays whatever comes up then", geriAlindi() && !haberVar && !haberBakis && !kondu(1020));
+            kapat_();
+            temiz();
+          }
+        // two that Windows holds back: the first comes up and is taken for the second, which comes up when it was read
+        denemeVar = false;
+        haberVer(3, L"x", L"first", HB_SONUC);
+        haberGeri(HB_SONUC, 3);
+        haberVer(3, L"x", L"second", HB_SONUC);
+        goster();
+        haberGeri(HB_SONUC, 3);
+        const bool sessiz = !kondu(1020) && !kondu(3100);
+        wcscpy_s(haberSon.szInfo, L"-");
+        denemeVar = true;
+        goster();
+        bak("two that were held back: the second is taken back too when it comes up", sessiz && geriAlindi() && kondu(1020));
+        temiz();
+        // it is read before Windows has shown it, and comes up much later
+        for (const bool acildi : {false, true}) {
+          denemeVar = false;
+          haberVer(3, L"x", L"y", HB_SONUC);
+          if (acildi) {
+            ac();
+            kapat_();
+          } else haberGeri(HB_SONUC, 3);
+          const bool hicbiri = !geriAlindi() && !kondu(1020) && !kondu(3100) && !haberBakis;
+          wcscpy_s(haberSon.szInfo, L"-");
+          denemeVar = true;
+          goster();
+          const bool yine2 = geriAlindi() && kondu(1020);
+          wcscpy_s(haberSon.szInfo, L"-");
+          goster();
+          bak(acildi ? "closed before Windows had shown it, and it comes up late: taken back then and not before, and looked for, each time" : "read before Windows had shown it, and it comes up late: taken back then and not before, and looked for, each time", hicbiri && yine2 && geriAlindi() && haberBakis == 1);
+          temiz();
+        }
         // Windows has not shown it yet
         haberVer(3, L"x", L"y");
         ac();
@@ -2129,8 +2267,8 @@ static int kendiniDene(const std::wstring& yol) {
         goster();
         const bool simdi2 = geriAlindi() && kondu(320);
         wcscpy_s(haberSon.szInfo, L"-");
-        goster();
-        bak("it is not on the screen yet: taken back when Windows has shown it, once, and looked for from then on", erken && simdi2 && !geriAlindi());
+        goster(); // another one that was held back
+        bak("it is not on the screen yet: taken back when Windows has shown it, each time, and looked for from then on", erken && simdi2 && geriAlindi());
         kapat_();
         haberVer(3, L"x", L"y");
         ac();
@@ -2174,41 +2312,6 @@ static int kendiniDene(const std::wstring& yol) {
         const ULONGLONG gecti = GetTickCount64() - an;
         denemeEkran = true;
         bak("it never comes: after a second, and then the next one is given", sirada && sonraki && hedef() == 2 && gecti >= 700 && gecti < 4000);
-        temiz();
-        // it was read while nothing was open, and it stays
-        auto okundu2 = [&] {
-          haberVer(3, L"x", L"y", HB_SONUC);
-          goster();
-          haberGeri(HB_SONUC, 3);
-        };
-        denemeVar = true;
-        okundu2();
-        const bool erken3 = kondu(400), gider = kondu(1020);
-        ac();
-        const bool birKez = !kondu(1400) && !kondu(2000);
-        kapat_();
-        bak("one that was read and stands there all the same: it goes with its icon although nothing opens, once", !erken3 && gider && birKez);
-        temiz();
-        okundu2();
-        const bool saatli = bekle([] { return haberBakis == 2; }) && tepsiVar; // nobody opens anything, and nobody calls
-        bak("a timer looks for that one too", saatli);
-        temiz();
-        okundu2();
-        ac();
-        const bool cabuk = kondu(320);
-        kapat_();
-        temiz();
-        haberVer(3, L"x", L"y", HB_SONUC);
-        goster();
-        ac();
-        kapat_(); // before anybody looked
-        const bool kapali = !kondu(400) && kondu(1020);
-        bak("the window opens or closes before anybody has looked: looked for all the same", cabuk && kapali);
-        temiz();
-        okundu2();
-        haberVer(2, L"x", L"next");
-        bak("another one was given since: what stands there is that one", haberVar && !kondu(1020) && !kondu(2000));
-        denemeVar = false;
         temiz();
         haberVer(3, L"x", L"y");
         goster();
