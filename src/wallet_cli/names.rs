@@ -323,7 +323,7 @@ pub(super) fn list(keystore: &Path, k: &Value, node_: &str, rules: &Value, netwo
     let l: Vec<Begun> = load(&p)?.into_iter().filter(|b| here(b, network) && accounts.contains(&b.address.as_str())).collect();
     let (tip, looks) = if l.is_empty() { (tip_height(node_)?, Vec::new()) } else { look(node_, rules, &l)? };
     let mut out = Vec::new();
-    let shown: Vec<_> = l.iter().zip(&looks).filter(|(_, k)| k.state != State::Done).collect();
+    let shown: Vec<_> = l.iter().zip(&looks).filter(|(_, k)| k.state != State::Done || !data && k.owner.is_some()).collect();        // done and somebody else's: a person is told so
     for (b, k) in shown.iter().copied() {
         let account = accounts.iter().position(|a| *a == b.address).unwrap_or(0);
         let busy = is_held(&p, b, network);
@@ -342,6 +342,7 @@ pub(super) fn list(keystore: &Path, k: &Value, node_: &str, rules: &Value, netwo
             State::Ready => format!("can be finished: {}{}", again, left),
             State::Waiting => match k.wait { Some(n) => format!("waiting for {} more blocks, then: {}{}", n, again, left), None => format!("the commitment waits for a block; then: {}", again) },
             State::Sent { block: None } => "the second step is sent and waits for the next block".into(),
+            State::Sent { block: Some(r) } if !owner.is_empty() => format!("the second step is in block {}, and the name belongs to {}", r, owner),
             State::Sent { block: Some(r) } => format!("the second step is in block {}; it is finished {} blocks later", r, SURE - 1),
             State::Burned => format!("too late: the deposit of {} JJ is burned. {}", deposit, new),
             State::Past => format!("the second step was sent; what became of it is too far back to be seen. If it never got into a block, the deposit of {} JJ is burned. {}", deposit, new),
@@ -355,7 +356,7 @@ pub(super) fn list(keystore: &Path, k: &Value, node_: &str, rules: &Value, netwo
             State::Unknown(Why::Blocks) => format!("{}{}. This asks the chain itself, and locks no deposit: {}", Why::Blocks, if k.old { "; it may be too old" } else { "" }, again),
             State::Unknown(Why::Nowhere) => format!("{}. The same one can be sent again, with its deposit: {}", Why::Nowhere, command(&b.name, account, false)),
             State::Unknown(w) => format!("{}. Look again later, or with another node", w),
-            State::Done => String::new(),
+            State::Done => format!("the second step is done, and the name belongs to {}", owner),
         } };
         println!("{}.jj  (account {})  {}{}", b.name, account, k.height.map(|h| format!("commitment in block {}  ", h)).unwrap_or_default(), says);
     }

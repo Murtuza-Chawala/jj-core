@@ -45,6 +45,7 @@ consensus rules, the node, the wallet and the end-to-end tests.
 | `src/supervisor.rs` | Keeps a node and its helper jobs running. |
 | `src/wire.rs` | Every fixed protocol name, with its English meaning. |
 | `src/bin/` | `jjnet` (node and wallet in one program) and small tools. |
+| `picture/` | The desktop program for 64-bit Windows (x86-64), in C++, built into `jjnet.exe` and opened with `jjnet picture` or a double-click: [`picture/README.md`](picture/README.md). |
 | `docs/SPECIFICATION.md` | The consensus rules in words, with test vectors in `tests/vectors/spec`. |
 | `tests/` | Rust tests and the end-to-end suites (`tests/e2e`, Node.js). |
 | `third_party/RandomX` | RandomX by tevador, BSD-3-Clause, built from source. |
@@ -54,7 +55,8 @@ consensus rules, the node, the wallet and the end-to-end tests.
 You need:
 
 - Rust through `rustup`, which installs the version pinned in `rust-toolchain.toml`.
-- A C/C++ compiler for RandomX: MSVC on Windows, gcc or clang on Linux.
+- On Linux: a C/C++ compiler (gcc or clang) for RandomX, `pkg-config`, and the development files of OpenSSL. On Ubuntu 24.04, as root: `apt-get install build-essential pkg-config libssl-dev git`
+- On Windows: the MSVC build tools, for RandomX and the desktop program, and the Windows SDK, whose `rc.exe` adds the icon and the manifest.
 
 ```
 cargo build --release
@@ -249,12 +251,12 @@ say about the keystore's accounts: payments, names, bonds, swaps, and the block 
 final, in no block yet). It needs no password. JJ that come back without a transaction, such as a bond after its waiting time or a swap that ran
 out, are in no block and are not listed, so the lines need not add up to the balance.
 
-**Names that were begun.** Buying a name takes two transactions: a commitment with a deposit, and a few blocks later the name itself. If the
-wallet stops in between, `name-register <name> --finish` goes on from there. It never sends a commitment, so it locks no deposit, and never renews a
+**Names that were begun.** Buying a name takes two transactions: a commitment with a deposit, and a few blocks later the name itself. A node that
+does not answer in between is asked again for 30 seconds, and one that says that it is still opening for five minutes; all these times together have an end after ten minutes. If the node was away just before the second step, the wallet looks once more who has the name, as soon as the chain moves on or after 45 seconds. If the wallet stops before the second one, `name-register <name> --finish` goes on from there. It never sends a commitment, so it locks no deposit, and never renews a
 name. `jjnet names-unfinished` lists such purchases with their account and the height of the commitment, and says for each what the chain shows now:
 it can be finished (and for how many blocks), it still waits, its deposit is burned, somebody else has the name (and whether the deposit comes back),
 or another run of the wallet is finishing it at this moment. If the node cannot tell, the list says "not known" and why. The list needs no password
-and sends nothing; `--as json` prints one line for a program. A purchase leaves the list when its second step is some blocks deep or the name is yours.
+and sends nothing; `--as json` prints one line for a program. A purchase leaves the list when its second step is some blocks deep or the name is yours. If somebody else has the name although your second step is in a block, the list says so for as long as it finds that block (`--as json` for some blocks only).
 The secret that finishes a purchase stands only in `name-commits.json` next to the keystore, and is never printed. No entry ever leaves that file.
 
 If `name-register` finds a purchase that it cannot place, it first asks the chain with the second step, which has no fee and locks

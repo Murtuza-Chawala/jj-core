@@ -104,6 +104,7 @@ impl World {
             pause(200);
         }
     }
+    /// None also while the node is still opening: then it answers with 503 and a reason, and not with what was asked for
     fn get(&self, path: &str) -> Option<Value> {
         let mut s = TcpStream::connect(("127.0.0.1", self.port)).ok()?;
         s.set_read_timeout(Some(Duration::from_secs(10))).ok()?;
@@ -111,6 +112,7 @@ impl World {
         let mut t = Vec::new();
         s.read_to_end(&mut t).ok()?;
         let t = String::from_utf8_lossy(&t).to_string();
+        if t.split(' ').nth(1) == Some("503") { return None; }
         serde_json::from_str(t.split_once("\r\n\r\n")?.1).ok()
     }
     fn jj(&self, who: &str) -> i64 { self.sure(&format!("/balance/{}", self.address(who)))["bakiye"].as_i64().unwrap_or(0) }

@@ -126,6 +126,10 @@ fn setup_waiting(min_fee: i64, waiting: impl Fn(&jj_core::wallet::Account) -> Ve
 /// The window that started the purchase is closed between the two steps: nobody reads the lines any more. The second step still goes out, or the deposit is burned
 #[test]
 fn a_name_is_bought_to_the_end_when_nobody_reads() {
+    // a free name: in the words of a node, and as one that says that it is nobody's
+    std::thread::scope(|t| for free in [json!({ "isim": "alice", "bos": true }), json!({ "sahip": null })] { t.spawn(move || bought_when_nobody_reads(free)); });
+}
+fn bought_when_nobody_reads(free: Value) {
     use std::io::BufRead;
     use std::sync::atomic::AtomicI64;
     let mut s = setup(MIN_FEE);
@@ -134,6 +138,7 @@ fn a_name_is_bought_to_the_end_when_nobody_reads() {
     let chain: Balances = Box::new(move |p| match p {
         "/tip" => Some((200, json!({ "yukseklik": now.load(Ordering::SeqCst), "tepe": "aa" }))),
         "/block/aa" => Some((200, json!({ "yukseklik": 11, "onceki": "bb", "txler": *sent.lock().unwrap() }))),
+        "/name/alice" => Some((200, free.clone())),
         _ => None,
     });
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();

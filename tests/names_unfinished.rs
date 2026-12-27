@@ -22,6 +22,9 @@ struct World { z: Chain, rules: Value, miner: String, waiting: Vec<Value>, given
     /// `odd`: how /tx answers; `rounds`: how often a run has looked for its commitment (only that asks for single blocks)
     /// `shut`: after the present answer nobody listens at the address any more
     /// the last request was `/tip`; what `then` brings into a block without the queue; so many strangers wait in front of ours; the reveal's salt comes back as the reason; after the n-th request that begins with this, that happens
+    /// so many requests that begin with this go wrong: "silent", "opening" (as node.rs while it reads its chain), "busy" (as its public port without room), or "wrong"
+    mute: Option<(&'static str, usize, &'static str)>,
+    next: Option<fn(&mut World)>,
     tip_asked: bool, later: Vec<Value>, crowd: usize, echo: bool, shut: bool, below: bool, odd: &'static str, asks: Vec<String>, rounds: usize, then: Option<(&'static str, usize, fn(&mut World))> }
 // the only part of a chain that is not `Send` is the machine of RandomX, and this chain has none
 unsafe impl Send for World {}
@@ -40,6 +43,7 @@ impl World {
     fn asked(&mut self, path: &str, body: &[u8]) -> Option<Value> {
         if path == format!("/block/{}", self.z.tip) { self.rounds += 1; }
         self.asks.push(path.into());
+        if let Some((p, n, how)) = self.mute { if n > 0 && path.starts_with(p) { self.mute = Some((p, n - 1, how)); return match how { "busy" => Some(json!({ "status": 429 })), "silent" => Some(json!({ "status": 0 })), "opening" => Some(json!({ "status": 503 })), _ => None }; } }
         let a = self.answer(path, body);
         self.tip_asked = path == "/tip";
         match self.then.take() { Some((p, 1, f)) if path.starts_with(p) => f(self), Some((p, n, f)) => self.then = Some((p, if path.starts_with(p) { n - 1 } else { n }, f)), None => {} }
@@ -105,7 +109,7 @@ fn serve(mut s: TcpStream, w: &Mutex<World>, l: &mut Option<TcpListener>) -> Opt
     let reply = w.lock().unwrap().asked(head.split_whitespace().nth(1)?, &body);
     if std::mem::take(&mut w.lock().unwrap().shut) { *l = None; }
     if reply.as_ref().map_or(false, |r| r["status"] == 0) { return None; }          // it has taken it, and the answer never comes
-    let (code, reply) = match reply { Some(v) if v["status"].is_i64() => (504, json!({ "sonuc": "balance" }).to_string()), Some(v) => (200, v.to_string()), None => (404, "{}".into()) };
+    let (code, reply) = match reply { Some(v) if v["status"] == 503 => (503, json!({ "hata": "opening" }).to_string()), Some(v) if v["status"] == 429 => (429, String::new()), Some(v) if v["status"].is_i64() => (504, json!({ "sonuc": "balance" }).to_string()), Some(v) => (200, v.to_string()), None => (404, "{}".into()) };
     s.write_all(format!("HTTP/1.0 {} OK\r\nContent-Length: {}\r\n\r\n{}", code, reply.len(), reply).as_bytes()).ok()
 }
 
@@ -133,7 +137,7 @@ impl Setup {
         let me: Vec<Account> = (0..2).map(|n| account(&seed(&words, ""), n)).collect();
         let rules = json!({ "network": NET, "networkSigHeight": 1, "nameCommitHeight": 1, "transferHeight": 1, "feeHeight": 1, "params": [{ "height": 1, "values": { "nameCommitMaxAge": OLDEST } }] });
         let z = Chain::new_(Config::from_rules(&rules, 1));
-        let w = Arc::new(Mutex::new(World { z, rules, miner: me[0].address.clone(), waiting: Vec::new(), given: 0, mines: false, oldest: 0, shift: 0, tip_asked: false, later: Vec::new(), crowd: 0, echo: false, shut: false, below: false, odd: "", asks: Vec::new(), rounds: 0, then: None }));
+        let w = Arc::new(Mutex::new(World { z, rules, miner: me[0].address.clone(), waiting: Vec::new(), given: 0, mines: false, oldest: 0, shift: 0, mute: None, next: None, tip_asked: false, later: Vec::new(), crowd: 0, echo: false, shut: false, below: false, odd: "", asks: Vec::new(), rounds: 0, then: None }));
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let (node, seen) = (format!("http://{}", l.local_addr().unwrap()), w.clone());
         listen(l, seen);
@@ -169,8 +173,9 @@ impl Setup {
         p.stdin.take().unwrap().write_all(format!("{}\n", json!({ "kalan": words, "sec": sec, "parola": PASSWORD })).as_bytes()).unwrap();
         self.end(Run(Some(p), false))
     }
-    fn end(&self, mut p: Run) -> Out {
-        let end = Instant::now() + Duration::from_secs(60);
+    fn end(&self, p: Run) -> Out { self.end_within(p, 60) }
+    fn end_within(&self, mut p: Run, secs: u64) -> Out {
+        let end = Instant::now() + Duration::from_secs(secs);
         while p.0.as_mut().unwrap().try_wait().unwrap().is_none() { assert!(Instant::now() < end, "the wallet does not come to an end"); std::thread::sleep(Duration::from_millis(10)); }       // what it prints fits into the pipe
         let o = p.0.take().unwrap().wait_with_output().unwrap();
         let all = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
@@ -178,6 +183,24 @@ impl Setup {
         // whatever the node said and however the run ended: the file has every salt that it had before, in its place
         for (key, salt) in self.kept.lock().unwrap().iter() { assert!(std::fs::read(self.file()).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).map_or(false, |v| v[key]["tuz"] == *salt), "a salt is gone: {all}"); }
         Out { ok: o.status.success(), all }
+    }
+    /// reads what the run says beside its answer until it has said this
+    fn hears(&self, p: &mut Run, what: &str) -> std::process::ChildStderr {
+        let mut e = p.0.as_mut().unwrap().stderr.take().unwrap();
+        let (done, end) = std::sync::mpsc::channel();
+        let (said, line) = (std::sync::Arc::new(Mutex::new(String::new())), what.to_string());
+        let all = said.clone();
+        std::thread::spawn(move || {
+            let (mut raw, mut one) = (Vec::new(), [0u8]);
+            let there = loop { if String::from_utf8_lossy(&raw).contains(&line) { break true; } if e.read(&mut one).map_or(true, |n| n == 0) { break false; } raw.push(one[0]); *all.lock().unwrap() = String::from_utf8_lossy(&raw).into(); };
+            let _ = done.send((there, e));
+        });
+        let end = end.recv_timeout(Duration::from_secs(60));
+        let said = said.lock().unwrap().clone();
+        self.no_salt(&said, false);
+        let (there, e) = end.unwrap_or_else(|_| panic!("the run goes on and does not say it: {said}"));
+        assert!(there, "the run ended without it: {said}");
+        e
     }
     /// ends a run that waits for its commitment, not while it writes
     fn stop_waiting(&self, mut p: Run) -> Out {
@@ -722,7 +745,7 @@ fn nothing_is_written_that_cannot_be_read_again() {
     s.w.lock().unwrap().then = Some(("/seq/", 1, |w| w.below = true));
     let p = s.start(&["name-register", "bobby"]);
     let o = s.end(p);
-    assert!(!o.ok, "{}", o.all);
+    assert!(!o.ok && !o.all.contains("asked again"), "a wrong answer is no silence: {}", o.all);
     s.w.lock().unwrap().below = false;
     s.w.lock().unwrap().waiting.clear();
     assert_eq!(s.list()["alice"]["state"], "ready");
@@ -795,12 +818,107 @@ fn a_node_that_cannot_be_reached_at_the_moment_of_sending() {
     assert!(o.all.contains("step 1/2: commitment for alice.jj sent") && !o.all.contains("asking the chain"), "{}", o.all);
     assert!(s.kept()[&key].get("ayrilmadi").is_none() && s.kept()[&key]["yapildi"].as_i64() == Some(s.w.lock().unwrap().height()), "its age counts from now");
     { let mut w = s.w.lock().unwrap(); w.next_block(); for _ in 0..3 { w.mine(vec![]); } w.then = Some(("/seq/", 1, |w| w.shut = true)); }
-    let o = s.run(&["name-register", "alice", "--finish"]);
+    // the one run that waits as long as the program does
+    let o = s.end_within(s.start(&["name-register", "alice", "--finish"]), 180);
     assert!(!o.ok && o.all.contains("cannot reach node") && o.all.contains("(the commitment is kept in "), "{}", o.all);
+    assert!(o.all.contains("the node does not answer; it is asked again for 30 seconds"), "{}", o.all);
     assert!(s.kept()[&key].get("gonderildi").is_none(), "it never left");
     s.open();
+    // silent for some seconds only: the same run goes on
+    s.w.lock().unwrap().then = Some(("/seq/", 1, |w| w.shut = true));
+    let mut p = s.start(&["name-register", "alice", "--finish"]);
+    let _open = s.hears(&mut p, "the node does not answer");
+    s.open();
+    // the chain does not move: it takes the whole time that a node gets which was away
+    let o = s.end_within(p, 180);
+    assert!(o.ok && o.all.contains("step 2/2") && s.kept()[&key]["gonderildi"].is_i64() && s.w.lock().unwrap().waiting.len() == 1, "{}", o.all);
+}
+/// A node that starts anew has lost its queue, and gets it back from the others after a while
+#[test]
+fn a_node_that_starts_anew_between_the_two_steps() {
+    let s = Setup::new();
+    let tx = begun(&s, false);
+    let p = s.start(&["name-register", "alice"]);
+    s.until("it waits", || s.w.lock().unwrap().rounds > 0);
+    let from = { let mut w = s.w.lock().unwrap(); w.waiting.clear(); w.mute = Some(("/", 2, "opening")); w.rounds };
+    s.until("it looks on", || s.w.lock().unwrap().rounds >= from + 4);
+    { let mut w = s.w.lock().unwrap(); w.mine(vec![tx]); for _ in 0..3 { w.mine(vec![]); } w.mines = true; }
+    let o = s.end(p);
+    assert!(o.ok && o.all.contains("the node is opening; it is asked again for 5 minutes") && o.all.contains("step 2/2"), "{}", o.all);
+}
+/// While the node says nothing somebody else gets the name. The second step brings the deposit back; that the name is ours is not said
+#[test]
+fn a_name_that_somebody_got_while_the_node_said_nothing() {
+    let b = account_from_seed([2; 32]);
+    // --finish asks for the name before the password, after it, with the look, and before the second step; after the look it asks twice for the height, and a block that came earlier would be seen
+    let gone: fn(&mut World) = |w| { let l = std::mem::take(&mut w.later); w.mine(l); };
+    for (what, then) in [
+        ("before the second step", (|w| { let l = std::mem::take(&mut w.later); w.mine(l); w.mute = Some(("/name/", 2, "silent")); }) as fn(&mut World)),
+        ("before the second step, opening", |w| { let l = std::mem::take(&mut w.later); w.mine(l); w.mute = Some(("/", 2, "opening")); }),
+        ("the look only", |w| { let l = std::mem::take(&mut w.later); w.mine(l); w.mute = Some(("/blocks/", 1, "silent")); }),
+        ("with the second step", |w| w.then = Some(("/name/", 1, |w| { let l = std::mem::take(&mut w.later); w.mine(l); w.mines = true; w.mute = Some(("/seq/", 1, "silent")); }))),
+        // the node is back with the chain of before, and has the block of the other one only a while later
+        ("with the second step, seen late", |w| w.then = Some(("/name/", 1, |w| { w.mute = Some(("/seq/", 1, "busy")); w.then = Some(("/tip", 3, |w| { let l = std::mem::take(&mut w.later); w.mine(l); })); }))),
+        ("before the second step, silent with it", |w| { let l = std::mem::take(&mut w.later); w.mine(l); w.mute = Some(("/seq/", 1, "silent")); }),
+        ("the look, and all after it", |w| { let l = std::mem::take(&mut w.later); w.mine(l); w.then = Some(("/pending", 1, |w| w.mute = Some(("/", 3, "silent")))); }),
+        ("no look", |w| { let l = std::mem::take(&mut w.later); w.mine(l); w.mute = Some(("/blocks/", 99, "wrong")); }),
+        ("and does not say it before", |w| { let l = std::mem::take(&mut w.later); w.mine(l); w.mute = Some(("/name/", 1, "wrong")); }),
+        ("and does not say it at all", |w| { let l = std::mem::take(&mut w.later); w.mine(l); w.mute = Some(("/name/", 9, "wrong")); }),
+    ] {
+        let s = Setup::new();
+        s.fund(&b, 3);
+        begun(&s, true);
+        { let mut w = s.w.lock().unwrap(); w.mine(vec![commit(&b, "alice", 20, 0)]); for _ in 0..3 { w.mine(vec![]); } w.later = vec![reveal(&b, "alice", 20, 1)]; w.then = Some(("/name/", 3, |w| w.then = w.next.take().map(|f| ("/tip", 2, f)))); w.next = Some(then); }
+        let before = s.w.lock().unwrap().balance(&s.me[0]);
+        let o = s.run(&["name-register", "alice", "--finish"]);
+        assert!(!o.ok && !o.all.contains("step 2/2"), "{what}: {}", o.all);
+        // once the second step waits in the queue, the look says that and not what becomes of the deposit
+        let said = if what.ends_with("at all") { "is sent, and it is not known who has the name now" } else if what.starts_with("before") || what.starts_with("the look") { "alice.jj was registered first by" } else { "ERROR: alice.jj belongs to" };
+        assert!(o.all.contains(said), "{what}: {}", o.all);
+        if what.starts_with("the look,") { assert!(o.all.contains("asked again"), "{what}: {}", o.all); }
+        let mut w = s.w.lock().unwrap();
+        assert!(w.later.is_empty() && w.given == 1, "{what}: one second step");
+        w.next_block();
+        assert_eq!(w.balance(&s.me[0]), before + 2 * UNIT, "{what}: the deposit is back");
+        if !what.ends_with("at all") { continue; }
+        // the command that the run named says it, also when the second step is some blocks deep
+        w.mute = None;
+        drop(w);
+        let owner = jj_core::services::write_address(&b.address).unwrap();
+        for says in ["alice.jj  (account 0)  commitment in block ", "the second step is done, and the name belongs to "] {
+            let o = s.run(&["names-unfinished"]);
+            assert!(o.ok && o.all.contains(says) && o.all.contains(&format!("and the name belongs to {}", &owner[..10])), "{}", o.all);
+            assert_eq!(s.list().contains_key("alice"), says.starts_with("alice"));
+            let mut w = s.w.lock().unwrap();
+            for _ in 0..6 { w.mine(vec![]); }
+        }
+    }
+    // a wrong answer to the second step ends the run at once, and nothing is sent
+    let s = Setup::new();
+    begun(&s, true);
+    s.w.lock().unwrap().mute = Some(("/seq/", 1, "wrong"));
     let o = s.run(&["name-register", "alice", "--finish"]);
-    assert!(o.ok && s.kept()[&key]["gonderildi"].is_i64(), "{}", o.all);
+    assert!(!o.ok && o.all.contains("ERROR: cannot reach node") && o.all.contains("(the commitment is kept in ") && !o.all.contains("asked again") && s.w.lock().unwrap().given == 0, "{}", o.all);
+    // silent for good when it is asked for the owner, before the second step and after it: two runs that wait as long as the program does
+    std::thread::scope(|t| for sent in [false, true] { t.spawn(move || {
+        let s = Setup::new();
+        begun(&s, true);
+        let mute: fn(&mut World) = |w| w.mute = Some(("/", 9999, "silent"));
+        { let mut w = s.w.lock().unwrap();
+            // as above: after the look, before the owner is asked for
+            if sent { w.then = Some(("/tx", 1, mute)); } else { w.then = Some(("/name/", 3, |w| w.then = w.next.take().map(|f| ("/tip", 2, f)))); w.next = Some(|w| w.mute = Some(("/name/", 9999, "silent"))); } }
+        if sent { s.w.lock().unwrap().mute = Some(("/seq/", 1, "silent")); }
+        let o = s.end_within(s.start(&["name-register", "alice", "--finish"]), 180);
+        assert!(!o.ok && !o.all.contains("step 2/2") && s.w.lock().unwrap().given == usize::from(sent), "{}", o.all);
+        assert!(if sent { o.all.contains("is sent, and it is not known who has the name now") } else { o.all.contains("ERROR: cannot reach node") && o.all.contains("(the commitment is kept in ") }, "{}", o.all);
+    }); });
+    // the same without a word of the node in between
+    let s = Setup::new();
+    s.fund(&b, 3);
+    begun(&s, true);
+    { let mut w = s.w.lock().unwrap(); w.mine(vec![commit(&b, "alice", 20, 0)]); for _ in 0..3 { w.mine(vec![]); } w.later = vec![reveal(&b, "alice", 20, 1)]; w.then = Some(("/name/", 3, |w| w.then = w.next.take().map(|f| ("/tip", 2, f)))); w.next = Some(gone); }
+    let o = s.run(&["name-register", "alice", "--finish"]);
+    assert!(!o.ok && o.all.contains("alice.jj was registered first by") && !o.all.contains("asked again"), "{}", o.all);
 }
 /// It had not left, then it was handed over and the answer was lost: from then on it may be on the chain
 #[test]
