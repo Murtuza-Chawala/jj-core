@@ -31,6 +31,9 @@ other's mail and messages, and their probers mark each other's nodes down. If yo
 **Private networks made with `--network` by 0.2.0 or earlier:** their `rules.json` has no `strictBlockHeight`, and `feeHeight` only if you asked for it. Later programs do not start with it
 (`RULES INVALID: a network with a name needs ...`). The three keys must be 1 from the first block, so they cannot be added to a running chain: make a new network, or stay on the old program.
 
+**Wallets of one account on several computers:** update all of them together. A newer wallet announces that the account knows messages with a permission (`izin1`, PROTOCOL.md, "A permitted key"). From then on an older one shows messages
+that somebody wrote in a session as "signature invalid", and does not show what you sent from a session yourself. The same holds if you go back to an older wallet, until the next 30-day period begins; after the update the messages are right again, as long as the nodes hold them (a week).
+
 Upgrade one node at a time. If you run several finality members, wait until one votes again (`/status`
 `finalityV2`: `voteQuarantine` is null, and `voteWarning` is null or only names the height where finality v2 starts) before you stop the next.
 

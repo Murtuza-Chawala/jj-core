@@ -1,13 +1,48 @@
 //! The offer board at the node (`offers` module): `POST /offer`, `GET /offers` for people, `GET /offers-all` and `/offers-trace` for other nodes. Only on a
 //! network with locked swaps. In memory only: after a start the node asks its peers. The same for what two people say to each other about an offer (`takes`
-//! module): `POST /take`, `GET /takes/<address>` for a wallet, `GET /takes-all` and `/takes-trace` for other nodes.
+//! module): `POST /take`, `GET /takes/<address>` for a wallet, `GET /takes-all` and `/takes-trace` for other nodes. A node with `--offers 0` answers all of it
+//! with `no-offers`.
 use super::*;
 use std::sync::atomic::AtomicUsize;
 
+/// What each peer last said about offers, in its answer to `/tip`: does it carry them. A node with `--offers 0` says that it does not. It is
+/// a peer like any other; only, no offer and no take is sent to it, and it is not asked for any
+#[derive(Clone, Default)]
+pub(super) struct Boards(Arc<Mutex<HashMap<String, bool>>>);
+impl Boards {
+    pub(super) fn heard(&self, peer: &str, tip: &Value, peers: &[String]) {
+        let mut l = self.0.lock().unwrap();
+        l.retain(|p, _| peers.contains(p));
+        l.insert(peer.into(), tip["offers"] != false);
+    }
+    /// one that has said nothing yet is taken for a node that does, as all were before there was a choice
+    pub(super) fn carries(&self, peer: &str) -> bool { self.0.lock().unwrap().get(peer).copied().unwrap_or(true) }
+    /// (all peers, those whose last word is that they carry offers, those that have said nothing yet). A word has no end: the more peers there are, the longer it
+    /// takes until one is asked again, and "nobody carries offers" may only be said when each of them has said so
+    fn count(&self, peers: &[String]) -> (usize, usize, usize) {
+        let l = self.0.lock().unwrap();
+        let said: Vec<Option<bool>> = peers.iter().map(|p| l.get(p).copied()).collect();
+        (said.len(), said.iter().filter(|x| **x == Some(true)).count(), said.iter().filter(|x| x.is_none()).count())
+    }
+    /// one of the peers that carry offers
+    pub(super) fn pick(&self, peers: &Peers, r: &mut Rng) -> Option<String> {
+        let l: Vec<String> = peers.lock().unwrap().iter().filter(|p| self.carries(p)).cloned().collect();
+        if l.is_empty() { None } else { Some(l[(r.next_() % l.len() as u64) as usize].clone()) }
+    }
+}
+/// `--offers 0`: this node carries no offers and no takes
+pub(super) fn carried(o: &HashMap<String, String>) -> bool { o.get("offers").map_or(true, |k| k != "0") }
+
 impl Node {
+    /// None: there is a board. Otherwise the answer to everything about offers and takes
+    fn no_board(&self) -> Option<Reply> {
+        if !self.carries_offers { return Some(error("no-offers")); }
+        if !self.swaps_open() { return Some(error("swaps")); }
+        None
+    }
     fn swaps_open(&self) -> bool { self.z.config.swap_height.map_or(false, |s| self.height() + 1 >= s) }
     pub(super) fn put_offer(&mut self, b: &Value, sender: Option<&str>) -> Reply {
-        if !self.swaps_open() { return error("swaps"); }
+        if let Some(r) = self.no_board() { return r; }
         let posted = json!({ "offer": b["offer"], "signature": b["signature"], "stamp": b["stamp"] });
         let network = self.z.config.network.clone().unwrap_or_default();
         let state = self.z.state();
@@ -17,15 +52,16 @@ impl Node {
         }
     }
     pub(super) fn offer_list(&mut self, path_: &str) -> Reply {
-        if !self.swaps_open() { return error("swaps"); }
+        if let Some(r) = self.no_board() { return r; }
         let now = local_time();
         if path_ == "/offers-trace" { return j(200, json!({ "trace": self.offers.trace(now) })); }
         if path_ == "/offers-all" { return j(200, Value::Array(self.offers.all(now))); }
         let state = self.z.state();
-        j(200, json!({ "time": now, "offers": self.offers.open(now, |a| state.balance.get(a).copied().unwrap_or(0)) }))
+        let (peers, carrying, not_heard) = self.boards.count(&self.peers.lock().unwrap());
+        j(200, json!({ "time": now, "offers": self.offers.open(now, |a| state.balance.get(a).copied().unwrap_or(0)), "peers": peers, "carrying": carrying, "notHeard": not_heard }))
     }
     pub(super) fn put_take(&mut self, b: &Value, sender: Option<&str>) -> Reply {
-        if !self.swaps_open() { return error("swaps"); }
+        if let Some(r) = self.no_board() { return r; }
         let network = self.z.config.network.clone().unwrap_or_default();
         let state = self.z.state();
         match self.takes.put(b, &self.offers, &network, local_time(), |a| state.balance.get(a).copied().unwrap_or(0)) {
@@ -34,7 +70,7 @@ impl Node {
         }
     }
     pub(super) fn take_list(&mut self, path_: &str) -> Reply {
-        if !self.swaps_open() { return error("swaps"); }
+        if let Some(r) = self.no_board() { return r; }
         let now = local_time();
         if path_ == "/takes-trace" { return j(200, json!({ "trace": self.takes.trace(&self.offers, now) })); }
         if path_ == "/takes-all" { return j(200, Value::Array(self.takes.all(&self.offers, now))); }
@@ -70,7 +106,7 @@ pub(super) fn send_word(send: impl Fn() -> Option<u16>, pauses: &[Duration]) -> 
 fn pause_after(bytes: usize) -> Duration { Duration::from_millis((bytes / 700) as u64).clamp(LOOK, Duration::from_secs(60)) }
 /// The takes this node missed, from its peers. A word goes to every peer by itself, but nobody can call a node at home: it has to ask. While a wallet waits for
 /// a word (`WATCHED`) it asks every few seconds, otherwise as often as for everything else.
-pub(super) fn follow_takes(main_: mpsc::Sender<Event>, peers: Peers, interval: Duration) {
+pub(super) fn follow_takes(main_: mpsc::Sender<Event>, peers: Peers, boards: Boards, interval: Duration) {
     std::thread::spawn(move || {
         let (mut r, mut last, mut asked) = (Rng::new_(), HashMap::new(), Instant::now());
         let own = |m: &str, p: &str, b: Vec<u8>| make_request(&main_, m, p, b).and_then(|y| serde_json::from_slice(&y.body).ok());
@@ -78,7 +114,7 @@ pub(super) fn follow_takes(main_: mpsc::Sender<Event>, peers: Peers, interval: D
             std::thread::sleep(interval.min(LOOK));
             if local_time() - WATCHED.load(Ordering::Relaxed) > WATCH_MS && asked.elapsed() < interval { continue; }
             asked = Instant::now();
-            if let Some(peer) = pick(&peers, &mut r) { catch_up_takes(&peer, &mut last, &own); }
+            if let Some(peer) = boards.pick(&peers, &mut r) { catch_up_takes(&peer, &mut last, &own); }
         }
     });
 }
@@ -135,6 +171,40 @@ mod tests {
     fn a_long_list_is_fetched_seldom() {
         assert_eq!((pause_after(0), pause_after(1_000_000), pause_after(41_000_000).as_secs()), (LOOK, LOOK, 58));
         assert_eq!((pause_after(7_000_000), pause_after(usize::MAX)), (Duration::from_secs(10), Duration::from_secs(60)));
+    }
+    #[test]
+    fn a_node_without_a_board() {
+        let mut d = test_node(mpsc::channel().0);
+        d.z = Chain::new_(Config::from_rules(&json!({ "timedHeight": 1, "initialWork": 2, "feeHeight": 1, "strictBlockHeight": 1, "swapHeight": 1 }), 1));
+        let ask = |d: &mut Node, m: &str, p: &str, b: &Value| { let r = d.request(m, p, b.to_string().as_bytes()); (r.code_, serde_json::from_slice::<Value>(&r.body).unwrap()) };
+        let o = Offer { network: "".into(), maker: account_from_seed([1; 32]).address, slot: 0, sells: false, jj: UNIT, least: UNIT, coin: "NIM-test".into(), other: 70, made: local_time(), until: local_time() + 3_600_000 };
+        let takes = format!("/takes/{}", o.maker);
+        let p = o.post(&account_from_seed([1; 32]), OFFER_BITS).json();
+        assert_eq!((ask(&mut d, "GET", "/tip", &json!({})).1.get("offers"), &ask(&mut d, "GET", "/status", &json!({})).1["offers"]), (None, &json!(true)));
+        d.carries_offers = false;
+        for (m, x) in [("POST", "/offer"), ("POST", "/take"), ("GET", "/offers"), ("GET", "/offers-trace"), ("GET", "/offers-all"), ("GET", &takes), ("GET", "/takes-trace"), ("GET", "/takes-all")] {
+            assert_eq!(ask(&mut d, m, x, &p), (400, json!({ "hata": "no-offers" })), "{m} {x}");
+        }
+        assert!(d.offers.all(local_time()).is_empty(), "nothing is kept");
+        assert_eq!((&ask(&mut d, "GET", "/tip", &json!({})).1["offers"], &ask(&mut d, "GET", "/status", &json!({})).1["offers"]), (&json!(false), &json!(false)));
+        // the option: only 0 says no
+        for (v, c) in [(None, true), (Some("1"), true), (Some("0"), false)] { assert_eq!(carried(&v.map(|v| ("offers".to_string(), v.to_string())).into_iter().collect()), c); }
+    }
+    #[test]
+    fn what_the_peers_say_about_offers() {
+        let (b, l) = (Boards::default(), ["a", "b", "c"].map(String::from).to_vec());
+        assert_eq!((b.carries("a"), b.count(&l)), (true, (3, 0, 3)), "nothing is known yet");
+        b.heard("a", &json!({ "tepe": "x", "offers": false }), &l);
+        b.heard("b", &json!({ "tepe": "x" }), &l);
+        assert_eq!((b.carries("a"), b.carries("b"), b.count(&l)), (false, true, (3, 1, 1)));
+        let peers: Peers = Arc::new(Mutex::new(l.clone()));
+        let mut r = Rng::new_();
+        assert!((0..200).all(|_| b.pick(&peers, &mut r).unwrap() != "a"));
+        b.heard("a", &json!({ "tepe": "x" }), &l);
+        assert_eq!((b.carries("a"), b.count(&l)), (true, (3, 2, 1)), "started again with a board");
+        b.heard("b", &json!({ "offers": false }), &l[1..]);
+        let kept = b.0.lock().unwrap().len();
+        assert_eq!((kept, b.count(&l)), (1, (3, 0, 2)), "one that is no peer any more is forgotten");
     }
     #[test]
     fn the_board_over_http() {

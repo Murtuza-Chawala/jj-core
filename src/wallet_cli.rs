@@ -1,6 +1,6 @@
 //! JJ wallet (Rust). Uses the same keystore file, the same addresses and the same node endpoints as the original JavaScript wallet.
 //! Commands: create · restore [--file <path>] · mnemonic · address [no] [--internal 1] · balance · send <recipient> <JJ>
-//!           name-register <name> [--deposit <JJ>] [--finish] [--new-deposit] · names · names-unfinished [--as json] · name-transfer <name> <to> · mailbox-open · msg-send <recipient> "<message>" · msg-read
+//!           name-register <name> [--deposit <JJ>] [--finish] [--new-deposit] · names · names-unfinished [--as json] · name-transfer <name> <to> · mailbox-open · msg-send <recipient> "<message>" · msg-read · msg-room (for a program)
 //!           mail-send <recipient> "<subject>" "<text>" · mail-read · site-publish <folder or html> · page-write "<title>" "<text>" · mine
 //!           bond --identity <kimlik.json> · unbond --identity <kimlik.json>   (finality membership of a node, rules `bondHeight`)
 //!           swap-ask <JJ> <NIM-test or XRP-test> <amount> · swap-lock "<request>" · swap-pay "<answer>" · swaps [--watch 1]   (a swap with another chain; PROTOCOL.md, "Agreeing on a swap")
@@ -37,6 +37,7 @@ mod net;
 mod post;
 mod shown;
 mod room;
+mod session;
 mod takes;
 
 type Outcome<T> = Result<T, String>;
@@ -160,9 +161,10 @@ impl Input {
 }
 
 /// The record of a program that calls the wallet (`JJ_INPUT=json`), and what came after its first line. Read past the buffer of `std::io::stdin`, which keeps
-/// what went through it and cannot be wiped. Every buffer here is.
+/// what went through it and cannot be wiped. Every buffer here is, and so is what a record held that is refused (`strict::json`).
 fn record() -> Outcome<(Value, Option<std::sync::mpsc::Receiver<String>>)> {
-    use zeroize::{Zeroize, Zeroizing};
+    use crate::strict::wipe;
+    use zeroize::Zeroizing;
     #[cfg(windows)]
     let handle = std::os::windows::io::AsHandle::as_handle(&std::io::stdin()).try_clone_to_owned();
     #[cfg(unix)]
@@ -172,18 +174,27 @@ fn record() -> Outcome<(Value, Option<std::sync::mpsc::Receiver<String>>)> {
     loop {
         // `swap-room` goes on talking after the record, which is its first line; for everything else the record is all there is
         if let Some(end) = all.iter().position(|b| *b == b'\n') {
-            if let Some(g) = crate::strict::json(&all[..end]).filter(|g| g["kalan"][0] == "swap-room") {
+            let mut g = crate::strict::json(&all[..end]).unwrap_or_default();
+            let command = g["kalan"][0].as_str().unwrap_or("").to_string();
+            if command == "swap-room" {
                 let after = all[end + 1..].to_vec();
                 return Ok((g, Some(room::listen(std::io::Read::chain(std::io::Cursor::new(after), pipe)))));
             }
+            // what comes later is for the process that `msg-room` starts, and is not looked at here
+            if command == "msg-room" && all.len() == end + 1 { return Ok((g, None)); }
+            wipe(&mut g);
+            if command == "msg-room" { return Err("msg-room: nothing may follow the record before the first answer".into()); }
+            // it would wait here for the end of an input that stays open
+            if command.is_empty() && all[..end].windows(10).any(|w| w == b"\"msg-room\"") { return Err("msg-room: the record is not JSON in one line, or a key stands in it twice".into()); }
             break;
         }
         match pipe.read(&mut part[..]).map_err(|e| e.to_string())? { 0 => break, n => all.extend_from_slice(&part[..n]) }
     }
     loop { match pipe.read(&mut part[..]).map_err(|e| e.to_string())? { 0 => break, n => all.extend_from_slice(&part[..n]) } }
-    let g = crate::strict::json(&all).filter(|g| g["kalan"].is_array()).ok_or_else(|| "input is not JSON, or a key stands in it twice".to_string());
-    all.zeroize();
-    g.map(|g| (g, None))
+    let mut g = crate::strict::json(&all).unwrap_or_default();
+    if g["kalan"].is_array() { return Ok((g, None)); }
+    wipe(&mut g);
+    Err("input is not JSON, or a key stands in it twice".into())
 }
 
 // ---------------------------------------------------------------- the network fee
@@ -262,15 +273,21 @@ fn find_address(text: &str, node_: &str) -> Outcome<String> {
     k["sahip"].as_str().filter(|a| is_address(a)).map(String::from).ok_or_else(|| format!("no name {}.jj is registered. Nothing was sent.", name_))
 }
 const NO_SENDER: &str = "(invalid sender)";
+const MINUTE: std::time::Duration = std::time::Duration::from_secs(60);
 /// A name is not worth a long wait
-fn ask_name(url: &str) -> Option<Value> { let time = std::time::Duration::from_secs(5); crate::client::get_within(url, time, time, 1_000_000).ok() }
+/// Five seconds for one question, and never longer than `until`
+fn ask_name(url: &str, until: Option<std::time::Instant>) -> Option<Value> {
+    let most = std::time::Duration::from_secs(5);
+    let time = until.map_or(Some(most), |u| u.checked_duration_since(std::time::Instant::now()).filter(|d| !d.is_zero()).map(|d| d.min(most)))?;
+    crate::client::get_within(url, time, time, 1_000_000).ok()
+}
 /// The first .jj name of an address. The node is not believed: what is no name is not shown as one, and could hold a line of its own
 fn first_name(node_: &str, address: &str) -> Option<String> {
-    ask_name(&format!("{}/names/{}", node_, address)).and_then(|l| l.as_array().and_then(|l| l.first().and_then(|x| x.as_str().filter(|n| is_name(n)).map(String::from))))
+    ask_name(&format!("{}/names/{}", node_, address), None).and_then(|l| l.as_array().and_then(|l| l.first().and_then(|x| x.as_str().filter(|n| is_name(n)).map(String::from))))
 }
 /// The .jj name of an address, else another network's name bound to it. The node is not believed: what is no name is not shown as one
-fn known_name(node_: &str, address: &str) -> Option<String> {
-    let first_ = |path_: &str| ask_name(&format!("{}/{}/{}", node_, path_, address)).and_then(|v| v.as_array().and_then(|l| l.first().and_then(|x| x.as_str().map(String::from))));
+fn known_name(node_: &str, address: &str, until: std::time::Instant) -> Option<String> {
+    let first_ = |path_: &str| ask_name(&format!("{}/{}/{}", node_, path_, address), Some(until)).and_then(|v| v.as_array().and_then(|l| l.first().and_then(|x| x.as_str().map(String::from))));
     first_("names").filter(|n| is_name(n)).map(|n| format!("{}.jj", n)).or_else(|| first_("binds-by-address").filter(|d| is_bridge_name(d)))
 }
 /// sender's display name: the .jj name if any, else another network's name bound to JJ, else the short address
@@ -614,6 +631,8 @@ pub fn run(a: Vec<String>) -> Outcome<()> {
 }
 /// `as_data`: whether the caller is a program that wants an answer it can read, also when it goes wrong
 fn run_for(a: Vec<String>, as_data: &post::Data) -> Outcome<()> {
+    // before anything else: this one is not a wallet, and has nothing to do with a keystore
+    if let [first, number] = &a[..] { if first == session::ROOM { session::room(number); } }
     // options: --name value; the rest in order. With JJ_INPUT=json everything (password included) is piped in as one record (the desktop app calls it this way)
     let (mut pick, mut remaining): (HashMap<String, String>, Vec<String>) = (HashMap::new(), Vec::new());
     let mut bare: Option<String> = None;            // an option without its value: it has taken the next option for it
@@ -653,6 +672,8 @@ fn run_for(a: Vec<String>, as_data: &post::Data) -> Outcome<()> {
     let offline = ["", "create", "restore", "words", "mnemonic", "address", "mine"].contains(&command.as_str());
     if !offline { if let Some(w) = plain_http_warning(&node_) { eprintln!("{}", w); } }
     let no: u32 = pick.get("account").and_then(|x| x.parse().ok()).unwrap_or(0);
+    // before the first question to the node
+    if command == "msg-room" && input.lines_.is_some() { session::watch(); }
     let net = Net::new(&node_, pick.get("expect-network"))?;
     if !offline && pick.contains_key("expect-network") { net.name()?; }
     // a keystore that does not belong to the node's network is refused here, before the password is asked
@@ -848,15 +869,18 @@ fn run_for(a: Vec<String>, as_data: &post::Data) -> Outcome<()> {
             println!("Put the {} there before you pay. Send this text to the seller (valid until {}):\n\n{}", coin.coin, date_text(kept.ask.until), kept.ask.text(&keys.jj));
         }
         // ---- the offer board (`offers`)
-        "offers" if pick.contains_key("data") => println!("{}", json!({ "type": "offers", "offers": room::board(&node_, &net)?.iter().filter_map(|p| room::offer_data(&p.offer).ok()).collect::<Vec<_>>() })),
+        "offers" if pick.contains_key("data") => println!("{}", room::board_data(&node_, &net)?),
         "offers" => {
-            let v = get_json(&format!("{}/offers", node_)).ok_or_else(&unreachable_)?;
-            if v["hata"] == "swaps" { return Err("this JJ network has no swaps yet, so there are no offers.".into()); }
+            let v = takes::ask_board(&node_)?;
             let (network, want) = (net.name()?.unwrap_or(""), remaining.get(1).map(|x| x.as_str()));
             // a node is not believed: signature, work and end are checked here again
             let mut l: Vec<Offer> = v["offers"].as_array().ok_or("the node's answer cannot be read")?.iter().filter_map(|x| Posted::read(x).ok()).map(|p| p.offer).filter(|o| !o.cancels() && o.network == network && o.until > now_() && want.map_or(true, |c| c == o.coin)).collect();
             l.sort_by(crate::offers::best_first);
-            if l.is_empty() { println!("There are no offers{} at the moment.", want.map(|c| format!(" against {}", c)).unwrap_or_default()); return Ok(()); }
+            if l.is_empty() {
+                println!("There are no offers{} at the moment.", want.map(|c| format!(" against {}", c)).unwrap_or_default());
+                if let Some((_, text)) = takes::alone(&v) { println!("{text}"); }
+                return Ok(());
+            }
             for sells in [true, false] {
                 let part: Vec<&Offer> = l.iter().filter(|o| o.sells == sells).collect();
                 if part.is_empty() { continue; }
@@ -885,6 +909,15 @@ fn run_for(a: Vec<String>, as_data: &post::Data) -> Outcome<()> {
                 o.until = made + hours * 3_600_000;
                 read_keystore()?;
                 net.for_swaps()?;
+                // before the password, and before the offer that stood in this place stops counting
+                let v = takes::ask_board(&node_).map_err(|e| format!("{e}. Nothing was posted."))?;
+                if let Some((_, text)) = takes::alone(&v) { println!("{text} While that is so, only people who ask this node see your offer."); }
+            } else if matches!(takes::ask_board(&node_), Err(e) if e == takes::NO_OFFERS) {
+                // the cancellation cannot go out here. What this wallet can do by itself it does: the offer counts no more for it, whoever takes it elsewhere
+                o.maker = read_keystore()?["adresler"][no as usize].as_str().ok_or("no such account in the keystore")?.into();
+                o.network = net.signs()?.unwrap_or("").into();
+                takes::remember(&keystore_path, &o)?;
+                return Err(format!("this node carries no offers, so the cancellation did not go out. Other nodes may show the offer in place {slot} until its end; to take it off there, cancel it through a node that carries offers (--node). This wallet does not agree to it any more."));
             }
             let (_, h) = unlock(&mut input)?;
             o.maker = h.address.clone();
@@ -900,7 +933,7 @@ fn run_for(a: Vec<String>, as_data: &post::Data) -> Outcome<()> {
             let who = remaining.get(1).ok_or(usage)?;
             let network = net.for_swaps()?;
             let maker = find_address(who, &node_)?;
-            let v = get_json(&format!("{}/offers", node_)).ok_or_else(&unreachable_)?;
+            let v = takes::ask_board(&node_)?;
             let l: Vec<Posted> = v["offers"].as_array().ok_or("the node's answer cannot be read")?.iter().filter_map(|x| Posted::read(x).ok()).filter(|p| p.offer.maker == maker && !p.offer.cancels() && p.offer.network == network && p.offer.until > now_()).collect();
             let slot = match pick.get("slot") { None if l.len() > 1 => return Err(format!("this address has several offers. Say which one: {}", l.iter().map(|p| format!("--slot {} ({} {} JJ for {})", p.offer.slot, if p.offer.sells { "sells" } else { "wants" }, jj(p.offer.jj), p.offer.coin)).collect::<Vec<_>>().join(", "))), None => l.first().map_or(0, |p| p.offer.slot), Some(x) => x.parse().map_err(|_| usage)? };
             let p = l.into_iter().find(|p| p.offer.slot == slot).ok_or("there is no such offer on the board (any more). See what stands there: offers")?;
@@ -1209,11 +1242,19 @@ fn run_for(a: Vec<String>, as_data: &post::Data) -> Outcome<()> {
             // padding: always when the recipient announces "pad1"; otherwise off (older wallets cannot open it), --pad 1 turns it on
             let pads = to.pads() || PADDING_DEFAULT_ON || matches!(pick.get("pad").map(|v| v.as_str()), Some("1") | Some("on"));
             let web = post::Web::new(&node_);
-            let sent = crate::messages::send(&web, &h, &secret, &crate::messages::To { address: &recipient, mailbox: &to.mailbox, pads }, &text, &now_).map_err(|c| as_data.code(c, post::send_error(c, &node_, &web.refused.borrow())))?;
+            let sent = crate::messages::send(&web, &crate::messages::Signer::account(&h), &secret, &crate::messages::To { address: &recipient, mailbox: &to.mailbox, pads, permits: to.permits() }, &text, &now_).map_err(|c| as_data.code(c, post::send_error(c, &node_, &web.refused.borrow())))?;
             if input.quiet { println!("{}", post::sent_data(&recipient, &sent, own.state)); return Ok(()); }
             say!("message sent -> {}", short(&recipient));
             if !sent.copy && recipient != h.address { post::note(if sent.id.is_some() { "note: the node did not say whether it keeps your copy: msg-read may not show this message" } else { "note: no copy could be kept for you: msg-read will not show this message" }); }
             post::mailbox_note(&own);
+        }
+        // messages without the password being asked again, for a program with a window: PROTOCOL.md, "A session"
+        "msg-room" => {
+            if input.lines_.is_none() { return Err("msg-room: only for a program that talks to it through a pipe (JJ_INPUT=json)".into()); }
+            let unlocked = unlock(&mut input);
+            for l in input.lines_.iter_mut().flatten() { zeroize::Zeroize::zeroize(l); }
+            let (t, h) = unlocked?;
+            session::open(&node_, net.signs()?.unwrap_or(""), t, h).map_err(|(code, e)| as_data.code(code, e))?;
         }
         "msg-read" => {
             let (t, h) = unlock(&mut input)?;
@@ -1221,15 +1262,15 @@ fn run_for(a: Vec<String>, as_data: &post::Data) -> Outcome<()> {
             drop(t);
             let web = post::Web::new(&node_);
             let old_form = pick.get("as").map(String::as_str) == Some("json");       // one line with what came in, for the window of today; `lines` has all
-            let mut r = crate::messages::read(&web, &crate::messages::Reader { address: &h.address, epochs: &own.ring.secrets(), others: std::slice::from_ref(&own.old.0), copies: !old_form }, now_(), post::READ_AT_MOST, crate::messages::TIME).ok_or_else(unreachable_)?;
+            let mut r = crate::messages::read(&web, &crate::messages::Reader { address: &h.address, epochs: &own.ring.secrets(), others: std::slice::from_ref(&own.old.0), copies: !old_form, network: net.name()?.unwrap_or("") }, now_(), post::READ_AT_MOST, crate::messages::TIME).ok_or_else(unreachable_)?;
             // The window of today takes a list for all there is, and marks everything as read. So what broke off is none; only the limits in size and count are a note
             if old_form && (r.unanswered || own.incomplete) { return Err(unreachable_()); }
             if old_form && own.clock_off { return Err(format!("{}: messages would be missing. Set the clock and try again.", post::CLOCK)); }
             // what lies under the keys that the published manifest names, or under the right days, was not asked for
             if own.incomplete || own.clock_off { r.cut_short(); }
-            if input.quiet { for l in post::reading_lines(&node_, r, &h.address, own.state) { println!("{}", l); } return Ok(()); }
+            if input.quiet { for l in post::reading_lines(r, &h.address, own.state, None, post::Names::new(&node_, MINUTE)) { println!("{}", l); } return Ok(()); }
             post::mailbox_note(&own);
-            let mut names = post::Names::new(&node_);
+            let mut names = post::Names::new(&node_, MINUTE);
             if old_form {
                 let (list, cut) = post::one_list(&r, &mut names);
                 if r.more || cut { eprintln!("note: there may be more messages than are given"); }
@@ -1264,7 +1305,7 @@ fn run_for(a: Vec<String>, as_data: &post::Data) -> Outcome<()> {
             drop(t);
             let mut opened = read_mail(&node_, &own.ring, &own.old)?;
             opened.sort_by_key(|m| m.time_);
-            let mut names = post::Names::new(&node_);
+            let mut names = post::Names::new(&node_, MINUTE);
             post::mailbox_note(&own);
             if pick.get("as").map(String::as_str) == Some("json") {      // one line, for a program: nothing in a text can be taken for something else
                 println!("{}", Value::Array(opened.iter().map(|m| letter_data(m, &mut names)).collect()));
@@ -1301,7 +1342,7 @@ fn run_for(a: Vec<String>, as_data: &post::Data) -> Outcome<()> {
                     post::mailbox_note(&own);
                     let mut opened: Vec<MailItem> = read_mail(&node_, &own.ring, &own.old)?;
                     opened.sort_by_key(|m| -m.time_);
-                    let mut names = post::Names::new(&node_);
+                    let mut names = post::Names::new(&node_, MINUTE);
                     let list: Vec<Value> = opened.iter().map(|m| letter_data(m, &mut names)).collect();
                     json!({ "adres": h.address, "mailler": list })
                 }

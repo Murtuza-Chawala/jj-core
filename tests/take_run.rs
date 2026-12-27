@@ -92,11 +92,8 @@ fn setup(name: &str, coin: &'static str, sells: bool) -> Setup {
         let d = s.dir.join(format!("node{i}"));
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join("rules.json"), &rules).unwrap();
-        let mut c = program(&d);
-        c.args(["node", "--port", &s.ports[i].to_string(), "--name", &format!("take-{i}"), "--data"]).arg(&d).args(["--peer-interval", "2", "--discovery", "0"]);
-        if i == 0 { c.args(["--mine", "1", "--reward", &seller, "--rate", "20000"]); } else { c.args(["--mine", "0", "--peers", &format!("http://127.0.0.1:{}", s.ports[0])]); }
-        let log = std::fs::File::create(s.dir.join(format!("node{i}.txt"))).unwrap();
-        s.nodes.push(c.stdout(log.try_clone().unwrap()).stderr(log).spawn().unwrap());
+        let n = s.node(i, &seller, &[]);
+        s.nodes.push(n);
     }
     let t = Instant::now();
     while (0..2).any(|i| s.jj(i, &seller) <= 20 * UNIT) {
@@ -107,6 +104,14 @@ fn setup(name: &str, coin: &'static str, sells: bool) -> Setup {
     s
 }
 impl Setup {
+    fn node(&self, i: usize, seller: &str, more: &[&str]) -> Child {
+        let d = self.dir.join(format!("node{i}"));
+        let mut c = program(&d);
+        c.args(["node", "--port", &self.ports[i].to_string(), "--name", &format!("take-{i}"), "--data"]).arg(&d).args(["--peer-interval", "2", "--discovery", "0"]).args(more);
+        if i == 0 { c.args(["--mine", "1", "--reward", seller, "--rate", "20000"]); } else { c.args(["--mine", "0", "--peers", &format!("http://127.0.0.1:{}", self.ports[0])]); }
+        let log = std::fs::File::options().create(true).append(true).open(self.dir.join(format!("node{i}.txt"))).unwrap();
+        c.stdout(log.try_clone().unwrap()).stderr(log).spawn().unwrap()
+    }
     fn unit(&self) -> u64 { if self.coin == "NIM-test" { 100_000 } else { 1_000_000 } }
     /// a person's address on the other chain
     fn at(&self, p: &Person) -> String { if self.coin == "NIM-test" { nimiq::write_address(&nimiq::address_of(Nimiq::key(&p.seed, 0).unwrap().verifying_key().as_bytes())) } else { xrp::write_address(&xrp::address_of(&[&[0xED][..], Xrp::key(&p.seed, 0, xrp::TEST).unwrap().verifying_key().as_bytes()].concat())) } }
@@ -181,6 +186,121 @@ fn an_offer_to_buy_against_nim() { whole("NIM-test", false); }
 fn an_offer_to_sell_against_xrp() { whole("XRP-test", true); }
 #[test]
 fn an_offer_to_buy_against_xrp() { whole("XRP-test", false); }
+
+/// The JJ are locked, and then the buyer's node is started again without offers. It takes the blocks with the lock and the claim, shows the lock, and the swap
+/// ends through it as through any other
+#[test]
+fn a_swap_goes_on_through_a_node_that_carries_no_offers() {
+    let mut s = setup("no-offers", "NIM-test", true);
+    assert!(s.wallet(true, &["offer-post", "sell", "5", "NIM-test", "70", "--least", "2"]).ended());
+    until("the offer at the other node", 30, || s.offers(1).len() == 1);
+    let mut maker = s.wallet(true, &["swaps", "--watch", "1"]);
+    maker.see("Waiting for somebody to take it", 30);
+    let address = jj_core::services::write_address(&s.maker.address).unwrap();
+    let mut taker = s.wallet(false, &["offer-take", &address, "3"]);
+    taker.see("Type yes to take the offer", 30);
+    taker.type_("yes");
+    maker.see("type: yes 1", 90);
+    maker.type_("yes 1");
+    taker.see("type: yes 1", 150);
+    let _ = s.nodes[1].kill();
+    let _ = s.nodes[1].wait();
+    let seller = s.maker.address.clone();
+    s.nodes[1] = s.node(1, &seller, &["--offers", "0"]);
+    until("the node is there again", 60, || get_json(&format!("{}/status", s.url(1))).map_or(false, |v| v["offers"] == false));
+    let id = get_json(&format!("{}/swaps/{}", s.url(0), s.maker.address)).unwrap()["locks"][0]["id"].as_str().unwrap().to_string();
+    until("it shows the lock", 60, || get_json(&format!("{}/swap/{}", s.url(1), id)).map_or(false, |v| v["lock"]["to"] == s.taker.address.as_str()));
+    taker.type_("yes 1");
+    taker.see("The swap is complete. The JJ are at", 200);
+    maker.see("The swap is complete. The coins are at", 60);
+    let tip = |i: usize| get_json(&format!("{}/tip", s.url(i))).and_then(|v| v["yukseklik"].as_i64()).unwrap_or(0);
+    let there = tip(0);
+    until("it has the blocks with the lock and the claim", 60, || tip(1) >= there);
+    assert!(s.jj(1, &s.taker.address) > 2 * UNIT);
+    // there is a node, it only has no board: the wallet does not call that silence, and does not wait for it
+    let mut w = s.wallet(false, &["swaps"]);
+    assert!(w.ended() && !w.text().contains("does not answer"), "{}", w.text());
+    // a new offer cannot be posted there, and that costs no password; the program for a window gets a name for it
+    let refused = |args: &[&str], says: &[&str]| {
+        let o = program(&s.taker.dir).args(args).args(["--node", &s.url(1), "--nimiq", &s.other]).stdout(Stdio::piped()).stderr(Stdio::piped()).output().unwrap();
+        let (out, err) = (String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+        assert!(!went_well(o.status) && says.iter().all(|x| err.contains(x)) && !format!("{out}{err}").to_lowercase().contains("password"), "{args:?}: {out}{err}");
+    };
+    refused(&["offer-post", "buy", "1", "NIM-test", "14"], &["this node carries no offers", "Nothing was posted"]);
+    // a cancellation cannot go out there either, but this wallet keeps to it
+    refused(&["offer-cancel", "--slot", "4"], &["this node carries no offers", "in place 4 until its end", "does not agree to it any more"]);
+    let book: Value = serde_json::from_slice(&std::fs::read(s.taker.dir.join("takas/my-offers")).unwrap()).unwrap();
+    assert!(book[format!("take-test|{}|4", s.taker.address)]["made"].as_i64().unwrap() > now() - 60_000, "{book}");
+    let mut room = s.room(false);
+    until("the room says it", 60, || room.state()["trouble"] == "no-offers");
+    assert_eq!(room.say(json!({ "do": "take", "offer": "0".repeat(64), "jj": "1" }))["error"], "no-offers");
+    // that the swaps are not looked after is the worse news, and is not hidden by it
+    std::fs::write(s.taker.dir.join("takas/broken.json"), "{").unwrap();
+    until("the room says that the round is not complete", 60, || room.state()["trouble"] == "round");
+    room.all().iter().for_each(only_data);
+}
+
+/// The maker is asked, and the maker's node is started again without offers. An answer could not reach the buyer any more, so the question goes: nothing is
+/// locked for somebody who never hears of it
+#[test]
+fn a_question_goes_with_the_board() {
+    let mut s = setup("no-board", "NIM-test", true);
+    assert!(s.wallet(true, &["offer-post", "sell", "5", "NIM-test", "70", "--least", "2"]).ended());
+    until("the offer at the other node", 30, || s.offers(1).len() == 1);
+    let mut maker = s.wallet(true, &["swaps", "--watch", "1"]);
+    maker.see("Waiting for somebody to take it", 30);
+    let address = jj_core::services::write_address(&s.maker.address).unwrap();
+    let mut taker = s.wallet(false, &["offer-take", &address, "3"]);
+    taker.see("Type yes to take the offer", 30);
+    taker.type_("yes");
+    maker.see("type: yes 1", 90);
+    let _ = s.nodes[0].kill();
+    let _ = s.nodes[0].wait();
+    let seller = s.maker.address.clone();
+    s.nodes[0] = s.node(0, &seller, &["--offers", "0"]);
+    until("the node is there again", 60, || get_json(&format!("{}/status", s.url(0))).map_or(false, |v| v["offers"] == false));
+    maker.see("Number 1 is not open any more", 60);
+    // nothing else is open: it says why, and ends
+    assert!(maker.ended() && maker.text().contains("This node carries no offers"), "{}", maker.text());
+    assert!(get_json(&format!("{}/swaps/{}", s.url(0), s.maker.address)).unwrap()["locks"].as_array().unwrap().is_empty(), "nothing is locked");
+}
+
+/// The maker's node comes back without offers, and the maker says yes before the program has looked again: no JJ are locked, because the buyer could not be told.
+/// And if the board goes only after the lock, the program does not promise to try again. Between the program and its node is a relay that shows these moments
+#[test]
+fn a_yes_without_a_board_locks_nothing() {
+    let s = setup("late-yes", "NIM-test", true);
+    assert!(s.wallet(true, &["offer-post", "sell", "5", "NIM-test", "70", "--least", "2"]).ended());
+    until("the offer at the other node", 30, || s.offers(1).len() == 1);
+    let hides = Arc::new(Hides { busy: AtomicBool::new(true), ..Default::default() });
+    let mut maker = s.wallet_at(&relay(s.ports[0], hides.clone()), true, &["swaps", "--watch", "1"]);
+    maker.see("Waiting for somebody to take it", 30);
+    let address = jj_core::services::write_address(&s.maker.address).unwrap();
+    let mut taker = s.wallet(false, &["offer-take", &address, "3"]);
+    taker.see("Type yes to take the offer", 30);
+    taker.type_("yes");
+    maker.see("type: yes 1", 90);
+    hides.none.store(NO_BOARD, SeqCst);
+    maker.type_("yes 1");
+    maker.see("Nothing was done: this node carries no offers", 60);
+    std::thread::sleep(Duration::from_secs(5));
+    assert!(!maker.text().contains("being locked") && get_json(&format!("{}/swaps/{}", s.url(0), s.maker.address)).unwrap()["locks"].as_array().unwrap().is_empty(), "{}", maker.text());
+    // and nothing is written down: the same offer can still be sold whole
+    hides.none.store(NO_TAKES, SeqCst);
+    maker.type_("yes 1");
+    maker.see("The JJ are being locked", 60);
+    maker.see("The buyer has not been told yet: this node carries no offers", 90);
+    assert!(!maker.text().contains("This program tries again") && maker.text().contains("send this answer yourself"), "{}", maker.text());
+    // what the node is, is said each time it changes
+    let said = |what: &str, n: usize| until(what, 60, || maker.text().matches(what).count() == n);
+    for n in 1..3 {
+        hides.none.store(NO_BOARD_AT_ALL, SeqCst);
+        said("This node carries no offers, so no take", n);
+        hides.on.store(true, SeqCst);
+        said("Your JJ node does not answer.", n);
+        hides.on.store(false, SeqCst);
+    }
+}
 
 /// The maker has two offers and says yes to a take of each, one right after the other. The taker's node is like one at home: it asks its peer, and the peer cannot call it. The second yes
 /// has to arrive as soon as the first, not with the minute that lies between two looks at a board that is no different.
@@ -306,8 +426,12 @@ fn a_decline_ends_every_take_of_that_offer() {
     for t in &mut takers { until("the reason, for both", 40, || t.text().matches("The maker of the offer has declined. Nothing of yours is locked.").count() == 2); assert!(t.ended(), "{}", t.text()); }
 }
 #[derive(Default)]
-struct Hides { on: AtomicBool, times: AtomicUsize, busy: AtomicBool }
-/// passes every request on to the node; while `on`, the list of takes is empty, or, with `busy`, not given
+struct Hides { on: AtomicBool, times: AtomicUsize, busy: AtomicBool, none: AtomicUsize }
+/// for `none`: the node refuses takes; offers too; and the list of takes as well
+const NO_TAKES: usize = 1;
+const NO_BOARD: usize = 2;
+const NO_BOARD_AT_ALL: usize = 3;
+/// passes every request on to the node; while `on`, the list of takes is empty, or, with `busy`, not given; while `none` is not 0, it answers like a node without offers
 fn relay(port: u16, h: Arc<Hides>) -> String {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", l.local_addr().unwrap());
@@ -324,6 +448,9 @@ fn pass(mut s: TcpStream, port: u16, h: &Hides) -> Option<()> {
         let (code, v) = if h.busy.load(SeqCst) { ("503 Service Unavailable", json!({ "hata": "opening" }).to_string()) } else { ("200 OK", json!({ "time": now(), "takes": [], "declined": [] }).to_string()) };
         h.times.fetch_add(1, SeqCst);
         return write!(s, "HTTP/1.1 {}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}", code, v.len(), v).ok();
+    }
+    if ["POST /take ", " /offer", "GET /takes/"].iter().take(h.none.load(SeqCst)).any(|p| head.split_once('\r').map_or(false, |(l, _)| l.contains(p))) {
+        return write!(s, "HTTP/1.1 400 Bad Request\r\ncontent-type: application/json\r\ncontent-length: 20\r\nconnection: close\r\n\r\n{{\"hata\":\"no-offers\"}}").ok();
     }
     let mut n = TcpStream::connect(("127.0.0.1", port)).ok()?;
     // the node closes after its answer, whatever the program asked for: so the end of the answer is seen
@@ -445,7 +572,7 @@ impl Room {
 }
 /// Fixed fields, and no sentence in any of them
 fn only_data(v: &Value) {
-    let fields = ["type", "swaps", "ended", "questions", "offers", "trouble", "id", "buysJJ", "jj", "other", "state", "until", "onAgain", "by", "withinMs", "elseLost", "coin", "units", "places", "text", "maker", "slot", "sellsJJ", "least",
+    let fields = ["type", "swaps", "ended", "questions", "offers", "trouble", "why", "id", "buysJJ", "jj", "other", "state", "until", "onAgain", "by", "withinMs", "elseLost", "coin", "units", "places", "text", "maker", "slot", "sellsJJ", "least",
         "step", "swap", "offer", "with", "give", "get", "getAt", "giveTo", "paysFrom", "coinsThere", "lockedForMs", "otherLockedForMs", "mustBeOnWithinMs", "answerWithinMs", "mayDecline", "fee", "claimFeeUpTo", "claimFeeAtMost", "otherFeeEach", "terms", "to", "ok", "error"];
     match v {
         Value::Object(o) => for (k, v) in o {

@@ -8,7 +8,7 @@
 //!
 //! The only lines that do anything are take, yes, no and leave, for a swap of this wallet. The seed and the keys stay in memory while the room is open, because a
 //! swap goes on by itself. That ends with the input: whoever opened the room closes it, or is gone, and so is this process (`listen`).
-use super::takes::{item, money, on_again, Desk, Question, Step, Talk};
+use super::takes::{alone, ask_board, item, money, on_again, Desk, NO_OFFERS, Question, Step, Talk};
 use super::*;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
 use std::time::Duration;
@@ -22,7 +22,7 @@ const LAST: Duration = Duration::from_secs(3);
 
 /// Why a line was refused: a name for the program. The sentence is for the error output only
 struct Not(&'static str, String);
-impl From<String> for Not { fn from(t: String) -> Not { Not("failed", t) } }
+impl From<String> for Not { fn from(t: String) -> Not { Not(if t.ends_with(NO_OFFERS) { "no-offers" } else { "failed" }, t) } }
 impl From<&str> for Not { fn from(t: &str) -> Not { Not("failed", t.into()) } }
 /// For whoever looks for a fault. Quoted, because a server may have written it
 fn log(code: &str, t: &str) { eprintln!("swap-room: {}: {:?}", code, t.chars().take(400).collect::<String>()); }
@@ -49,9 +49,16 @@ pub(super) fn offer_data(o: &Offer) -> Outcome<Value> {
     Ok(json!({ "id": o.id(), "maker": write_address(&o.maker).unwrap_or_default(), "slot": o.slot, "sellsJJ": o.sells, "jj": money(o.jj, "JJ")?, "least": money(o.least, "JJ")?, "other": money(o.other, &o.coin)?, "until": o.until }))
 }
 /// What stands on the board of this network now, checked here again: signature, work, end
-pub(super) fn board(node_: &str, net: &Net) -> Outcome<Vec<Posted>> {
-    let v = get_json(&format!("{}/offers", node_)).ok_or_else(|| format!("cannot reach node: {}", node_))?;
-    if v["hata"] == "swaps" { return Err("this JJ network has no swaps yet, so there are no offers.".into()); }
+pub(super) fn board(node_: &str, net: &Net) -> Outcome<Vec<Posted>> { standing(&ask_board(node_)?, net) }
+/// The board as data. `why`: what the nodes have to do with it that so little, or only the own, stands there
+pub(super) fn board_data(node_: &str, net: &Net) -> Outcome<Value> {
+    let (l, why) = match ask_board(node_) {
+        Err(e) if e == NO_OFFERS => (Vec::new(), Some("no-offers")),
+        v => { let v = v?; let l = standing(&v, net)?; (l, alone(&v).map(|x| x.0)) }
+    };
+    Ok(json!({ "type": "offers", "offers": l.iter().filter_map(|p| offer_data(&p.offer).ok()).collect::<Vec<_>>(), "why": why }))
+}
+fn standing(v: &Value, net: &Net) -> Outcome<Vec<Posted>> {
     let network = net.name()?.unwrap_or("");
     Ok(v["offers"].as_array().ok_or("the node's answer cannot be read")?.iter().filter_map(|x| Posted::read(x).ok()).filter(|p| !p.offer.cancels() && p.offer.network == network && p.offer.until > now_()).collect())
 }
@@ -153,7 +160,8 @@ impl Room<'_> {
         let mut trouble = self.desk.go_round(&mut self.last, &mut self.talk, true).err().map(|e| { log("round", &e); "round" });
         let (mut questions, mut looks) = (Vec::new(), LOOKS);
         for q in 0..self.talk.questions.len() { match self.terms(q, &mut looks) { Ok(t) => questions.push(t), Err(e) => log("terms", &e) } }
-        let mine: Vec<Value> = match board(self.desk.node_, self.desk.net) { Ok(l) => l.iter().filter(|p| p.offer.maker == self.desk.keys.jj.address).filter_map(|p| offer_data(&p.offer).ok()).collect(), Err(e) => { log("node", &e); trouble = Some("node"); Vec::new() } };
+        // a node without a board stays one: that must not hide, round after round, that the open swaps are not looked after
+        let mine: Vec<Value> = match board(self.desk.node_, self.desk.net) { Ok(l) => l.iter().filter(|p| p.offer.maker == self.desk.keys.jj.address).filter_map(|p| offer_data(&p.offer).ok()).collect(), Err(e) => { let code = if e == NO_OFFERS { "no-offers" } else { "node" }; log(code, &e); trouble = if code == "node" { Some(code) } else { trouble.or(Some(code)) }; Vec::new() } };
         json!({ "type": "state", "swaps": self.talk.open, "ended": self.talk.ended, "questions": questions, "offers": mine, "trouble": trouble })
     }
 }

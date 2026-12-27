@@ -110,9 +110,16 @@ pub(super) const TIP_MOST: Duration = Duration::from_secs(6);
 const TIP_ALONE: Duration = Duration::from_secs(15);
 const SLOW_TIP: Duration = Duration::from_secs(3);
 pub(super) fn tip_of(ctx: &Context, peer: &str, most: Duration) -> Option<(Value, bool)> {
-    let (begin, url, duration) = (Instant::now(), format!("{}/tip", peer), Duration::from_secs(3));
-    let answer = json_of(send_at(ctx, target(&ctx.names, &url, duration)?.2, "GET", &url, None, duration, Span::Whole(begin + most)))?;
+    let begin = Instant::now();
+    let answer = json_within(ctx, &format!("{}/tip", peer), begin + most)?;
     Some((answer, begin.elapsed() > SLOW_TIP))
+}
+/// GET with one end for everything: the name, the connection, the handshake and the answer. For a thread that asks one peer after the other
+pub(super) fn json_until(url: &str, end: Instant) -> Option<Value> { json_within(p2p::context()?, url, end) }
+fn json_within(ctx: &Context, url: &str, end: Instant) -> Option<Value> {
+    let step = Duration::from_secs(3);
+    let left = end.checked_duration_since(Instant::now()).filter(|d| !d.is_zero())?;
+    json_of(send_at(ctx, target(&ctx.names, url, step.min(left))?.2, "GET", url, None, step, Span::Whole(end)))
 }
 /// GET over Noise only, with the identity that answered (None: no Noise answer, whatever the mode allows otherwise)
 pub(super) fn peer_json_noise(url: &str, duration_ms: u64) -> Option<(Value, String)> { json_noise(p2p::context()?, url, duration_ms) }

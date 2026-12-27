@@ -127,10 +127,10 @@ impl Pace {
 /// `waiting`: peers that named a block we do not have while another one was asked for its chain, and when. `turns`: when each had its last one, or
 /// first waited for one: whoever comes under a new name stands behind all who wait already. So also one that left the list and comes back, and its place need not be
 /// remembered. `chosen`: the one that `next_` named, and since when it waited. `on`: the one that has its turn.
-/// `bare`: the block that it named without giving it, and whether it has come in the turn. `gave`: who had such a turn, which block, and whether it came; the thread that asks for the
-/// tips counts it (`Turns::asked`)
+/// `bare`: the block that it named without giving it, and whether it has come in the turn. `gave`: who had such a turn, which block, and what became of it if it
+/// came (as `serve_block` says it); the thread that asks for the tips counts it (`Turns::after_turn`)
 #[derive(Default)]
-pub(super) struct Lane { chosen: Option<(String, Instant)>, on: Option<String>, bare: Option<(Hash, bool)>, pub(super) gave: Vec<(String, String, bool)>, waiting: HashMap<String, Instant>, turns: HashMap<String, Instant>, resting: HashMap<String, Instant>, paces: HashMap<String, Pace> }
+pub(super) struct Lane { chosen: Option<(String, Instant)>, on: Option<String>, bare: Option<(Hash, bool)>, pub(super) gave: Vec<(String, String, Option<String>)>, waiting: HashMap<String, Instant>, turns: HashMap<String, Instant>, resting: HashMap<String, Instant>, paces: HashMap<String, Pace> }
 impl Lane {
     /// So long a name counts. The tips of all peers are asked for in this time
     const NAMED: Duration = Duration::from_secs(300);
@@ -443,7 +443,10 @@ fn close(a: &mut Fetching, peer: &str, end: &End, took: Duration, now: Instant, 
     a.lane.turns.insert(peer.into(), now);
     a.lane.on = None;
     // `Here` without it: somebody else has brought it meanwhile
-    if let Some((h, came)) = a.lane.bare.take().filter(|x| x.1 || !matches!(end, End::Here)) { a.lane.gave.push((peer.into(), hex::encode(h), came)); }
+    if let Some((h, came)) = a.lane.bare.take().filter(|x| x.1 || !matches!(end, End::Here)) {
+        let why = match end { End::Refused(why) => why, End::Later(why) if why == "time-ahead" => why, _ => "unknown-parent" };
+        a.lane.gave.push((peer.into(), hex::encode(h), came.then(|| why.into())));
+    }
     if let End::OtherChain = end { a.store.forget(peer); }
     let kept = a.store.count();
     match end {
@@ -611,23 +614,30 @@ mod tests {
     #[test]
     fn a_turn_without_the_named_block_is_a_miss() {
         let c = chain("a", 30, 500);
-        let gave = |w: &World| std::mem::take(&mut w.all.lock().unwrap().lane.gave).into_iter().map(|x| { assert_eq!((x.0.as_str(), x.1), ("a", hex::encode(c[29].0))); x.2 }).collect::<Vec<_>>();
+        let gave = |w: &World| std::mem::take(&mut w.all.lock().unwrap().lane.gave).into_iter().map(|x| { assert_eq!((x.0.as_str(), x.1), ("a", hex::encode(c[29].0))); x.2.unwrap_or_default() }).collect::<Vec<_>>();
+        let (no, yes) = (vec![String::new()], vec!["unknown-parent".to_string()]);
         let w = world(vec![("a", Line { lost: Box::new(|_| true), ..line(&c, 50, 100_000) })]);
-        assert_eq!((w.turn_with("a", false), gave(&w)), (End::Broke, vec![false]));
+        assert_eq!((w.turn_with("a", false), gave(&w)), (End::Broke, no.clone()));
         assert_eq!((w.turn("a"), gave(&w)), (End::Broke, vec![]));
         assert_eq!((w.turn_with("a", false), gave(&w)), (End::Broke, vec![]), "it is here");
         let w = world(vec![("a", Line { lost: Box::new(|i| i > 1), ..line(&c, 50, 100_000) })]);
-        assert_eq!((w.turn_with("a", false), gave(&w)), (End::Broke, vec![true]), "it came in the turn");
+        assert_eq!((w.turn_with("a", false), gave(&w)), (End::Broke, yes.clone()), "it came in the turn");
         let w = world(vec![("a", line(&c, 50, 100_000))]);
-        assert_eq!((w.turn_with("a", false), gave(&w)), (End::Here, vec![true]));
+        assert_eq!((w.turn_with("a", false), gave(&w)), (End::Here, yes));
+        // it came, and the node does not take it: why
+        for why in ["time-ahead", "bad-pow"] {
+            let w = world(vec![("a", line(&c, 50, 100_000))]);
+            w.why.borrow_mut().insert(c[29].0, why.into());
+            assert!(matches!(w.turn_with("a", false), End::Later(x) | End::Refused(x) if x == why) && gave(&w) == [why]);
+        }
         // something else instead of it, and a height that ends the turn before anything is asked for
         let mut l = line(&c, 50, 100_000);
         l.blocks.insert(c[29].0, c[28].1.clone());
         let w = world(vec![("a", l)]);
-        assert!(matches!(w.turn_with("a", false), End::Refused(_)) && gave(&w) == [false]);
+        assert!(matches!(w.turn_with("a", false), End::Refused(_)) && gave(&w) == no);
         let mut w = world(vec![("a", line(&c, 50, 100_000))]);
         w.floor = 30;
-        assert_eq!((w.turn_with("a", false), gave(&w)), (End::Floor, vec![false]));
+        assert_eq!((w.turn_with("a", false), gave(&w)), (End::Floor, no));
     }
     /// A peer of before sends its 500 blocks whatever it is asked for
     #[test]

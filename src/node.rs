@@ -18,6 +18,7 @@
 //!        [--rules-hash <sha256>] (joining: take exactly the rules file with this hash from a peer, rules.rs; else rules.json must
 //!        be in the data directory; --block-time makes the rules of a NEW chain from the options)
 //!        [--mine-alone 1] (mines also on an old chain of which no peer has said that it knows it: `Node::hold`; off by default)
+//!        [--offers 0] (carries no offers and no takes, node/offers.rs; blocks with swaps are taken like by any other node)
 //!        [--join <name>] (join.rs: a network in the list built into the program: its rules hash and seeds; the first start needs a signed
 //!        checkpoint) [--checkpoint-file <file>] (a newer signed checkpoint) [--trust-peers-from-genesis] (start there without one)
 //!        [--check-entry 1] (a folder that somebody else made: the checks of a first start count although it brings a chain, and what its files decide about where it begins does not: checkpoint and fromGenesis in join.json, the decision in finality-halt.json; it starts only if the folder is as its user was shown it, `jjnet folder-yes`)
@@ -38,6 +39,7 @@ use crate::peers::{PeerSet, PeerSettings};
 use crate::headers::Id;
 use crate::chain::{name_end, name_taken, block_hash, block_hash_legacy, find_work, full, height_of, work_ok, name_price, rx_blob, rx_enough, sha, Config, State, Chain, BIND_BITS, UNIT, MIN_FEE, THRESHOLD, RX_NONCE_OFFSET};
 use serde_json::{json, Map, Value};
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -293,12 +295,14 @@ impl Rng {
 struct Turns { round: Vec<String>, about: HashMap<String, About>, longest: Duration, all_mute: bool }
 /// What is known of one peer. missed: how often in a row it did not give its block, `last_miss` the last time, `fetch_from` the end of its pause. mute: how often
 /// in a row it named no tip, slow: how often it took long over it since its last quick one, `ask_from` the end of the pause for either. useful: when it last gave a good block; a name alone is not worth anything, it costs nothing. awaited: its block, whose
-/// chain is being fetched
+/// chain is being fetched. ahead: how many blocks in a row were from the future, `future` the last one of them and when it was asked for (None: the next one begins a row)
 #[derive(Default)]
-struct About { missed: usize, last_miss: Option<Instant>, fetch_from: Option<Instant>, mute: usize, slow: usize, ask_from: Option<Instant>, useful: Option<Instant>, awaited: Option<String> }
+struct About { missed: usize, ahead: usize, future: Option<(String, Instant)>, last_miss: Option<Instant>, fetch_from: Option<Instant>, mute: usize, slow: usize, ask_from: Option<Instant>, useful: Option<Instant>, awaited: Option<String> }
 impl Turns {
     /// After the first time there is no pause: one request can always go wrong
     const PAUSES: [u64; 4] = [0, 60, 120, 120];
+    /// So many blocks from the future in a row, without a good one between them, are no miss
+    const AHEAD: usize = 2;
     /// No longer than this for a peer without a tip: what it said last counts for 90 seconds (`Node::live`)
     const MUTE: u64 = 60;
     /// After this long without another miss the next one is a first one again
@@ -354,6 +358,17 @@ impl Turns {
     }
     /// What came of asking for the block `tip`. None: it did not come. Some(None): taken; Some(Some(why)): what the node said to it (`serve_block`)
     fn asked(&mut self, peer: &str, tip: &str, came: Option<Option<&str>>, now: Instant) {
+        // Once, it is the clock of a miner. A block from the future is refused before its work is looked at, so it costs nothing to make a new one each time. If the own
+        // clock is behind, no peer is of use after a while, and then a pause means nothing (`may_fetch`). The same block again says nothing new: it is asked for until its time has
+        // come. A tip that we have does not end the row: anybody can name one between two others
+        let again = came == Some(Some("time-ahead")) && {
+            let a = self.about.entry(peer.into()).or_default();
+            if a.future.as_ref().map_or(true, |f| now.saturating_duration_since(f.1) >= Self::FORGOTTEN) { a.ahead = 0; }
+            let other = a.future.as_ref().map_or(true, |f| f.0 != tip);
+            a.future = Some((tip.into(), now));
+            a.ahead += other as usize;
+            other && a.ahead > Self::AHEAD
+        };
         match came {
             Some(None) => self.served(peer, now),
             // the blocks before it are being fetched: when it is here, it was a good one
@@ -361,7 +376,7 @@ impl Turns {
             // This node ends, or its clock is behind the one of the miner, or the block came from somebody else in the meantime (then only the hash in the
             // answer was looked at, and anybody can write that): it says nothing about the peer
             // It has its turn now, or waits for it: what came of that is told at the end of the turn
-            Some(Some("closed" | "time-ahead" | "exists" | "in-turn")) => {}
+            Some(Some("closed" | "time-ahead" | "exists" | "in-turn")) if !again => {}
             _ => {
                 let a = self.about.entry(peer.into()).or_default();
                 if a.last_miss.map_or(true, |t| now.saturating_duration_since(t) >= Self::FORGOTTEN) { a.missed = 0; }
@@ -370,13 +385,18 @@ impl Turns {
             }
         }
     }
+    /// The same for a block that came in the turn of the peer (`fetching::Lane`), or did not. One from the future is kept there, and it was a good one when it is taken
+    fn after_turn(&mut self, peer: &str, tip: &str, came: Option<&str>, now: Instant) {
+        if came == Some("time-ahead") { self.asked(peer, tip, Some(Some("unknown-parent")), now); }
+        self.asked(peer, tip, came.map(Some), now);
+    }
     /// It gave a good block
     fn served(&mut self, peer: &str, now: Instant) {
         let other = self.other_of_use(peer, now);
         let a = self.about.entry(peer.into()).or_default();
         // it was paused in this very turn, for the slow tip before the block
         if a.mute == 0 && !other { a.ask_from = None; }
-        (a.missed, a.last_miss, a.fetch_from, a.useful, a.awaited) = (0, None, None, Some(now), None);
+        (a.missed, a.future, a.last_miss, a.fetch_from, a.useful, a.awaited) = (0, None, None, None, Some(now), None);
     }
 }
 impl About { fn of_use(&self, now: Instant) -> bool { self.useful.map_or(false, |t| now.saturating_duration_since(t) < Turns::USEFUL) } }
@@ -392,10 +412,45 @@ const MARGIN: i64 = 1000;
 /// Is our newest block so old that the node had better not mine on it yet (`Node::hold`)? A block made now is new, and the ceiling is then hardly more than `MARGIN`
 /// above it: if the network is further ahead than that, this node never follows it again. Half of `MARGIN`, because a network can be quicker than planned
 fn is_old(passed: i64, block_time: f64) -> bool { passed as f64 > (MARGIN / 2) as f64 * block_time.max(1.0) }
-/// `block_of` gives an answer twice its 3 seconds: if it took so long and did not come, something came all the time, or the line is slow
+/// The thread that asks all peers for their tips waits so long for a block, with everything before the answer: if it did not come by then, something came all the time, or the line is slow
 const SLOW_BLOCK: Duration = Duration::from_secs(6);
-/// A block by its hash from a peer; None if the peer does not give it, or gives something else
-fn block_of(peer: &str, hash_: &str) -> Option<Value> { peer_json(&format!("{}/block/{}", peer, hash_), 3000).filter(|b| b["hash"].as_str() == Some(hash_)) }
+/// Was it the time that ended this request for a block? A system may wake a reader a moment early
+fn time_was_up(took: Duration) -> bool { took + Duration::from_millis(100) >= SLOW_BLOCK }
+/// A block by its hash from a peer; None if the peer does not give it until `end`, or gives something else
+fn block_of(peer: &str, hash_: &str, end: Instant) -> Option<Value> { peer_http::json_until(&format!("{}/block/{}", peer, hash_), end).filter(|b| b["hash"].as_str() == Some(hash_)) }
+/// The time that one peer has for its votes: the list and the blocks named in it together. The signatures are handed on before a block is asked for, and a block
+/// that needs longer is fetched after the tip is named (`Turns`)
+struct VoteTime { left: Cell<Duration> }
+impl VoteTime {
+    const MOST: Duration = Duration::from_secs(10);
+    fn new() -> VoteTime { VoteTime { left: Cell::new(Self::MOST) } }
+    fn spend<T>(&self, ask: impl FnOnce(Instant) -> T) -> T {
+        let begin = Instant::now();
+        let r = ask(begin + self.left.get());
+        self.left.set(self.left.get().saturating_sub(begin.elapsed()));
+        r
+    }
+}
+/// Whom to ask next for votes: by chance, but one that took long over it is left out for a minute, as long as another one gives votes. One that is quick and gives none is
+/// no other one: it may be down, or behind, or hold them back. `gave`: when a peer last gave a valid signature. Whose it is, is not known here: somebody who makes one
+/// up can bring a slow peer its minute
+#[derive(Default)]
+struct VotePeers { rest: HashMap<String, Instant>, gave: HashMap<String, Instant> }
+impl VotePeers {
+    const SLOW: Duration = Duration::from_secs(5);
+    const REST: Duration = Duration::from_secs(60);
+    fn next_(&mut self, peers: &[String], r: &mut Rng, now: Instant) -> Option<String> {
+        self.rest.retain(|p, t| *t > now && peers.contains(p));
+        self.gave.retain(|p, t| now.saturating_duration_since(*t) < Turns::USEFUL && peers.contains(p));
+        let mut l: Vec<&String> = peers.iter().filter(|p| !self.rest.contains_key(*p)).collect();
+        if !l.iter().any(|p| self.gave.contains_key(*p)) { l = peers.iter().collect(); }
+        if l.is_empty() { None } else { Some(l[(r.next_() % l.len() as u64) as usize].clone()) }
+    }
+    fn took(&mut self, peer: &str, time: &VoteTime, votes: bool, now: Instant) {
+        if votes { self.gave.insert(peer.into(), now); }
+        if time.left.get() <= VoteTime::MOST - Self::SLOW { self.rest.insert(peer.into(), now + Self::REST); }
+    }
+}
 
 /// Votes for so many blocks are in one answer of `/finality-votes`; whoever sends more is not read further
 const VOTES_LISTED: usize = 4;
@@ -426,13 +481,15 @@ fn read_votes(list: &[Value], most: usize, known: impl Fn(&str) -> bool, mut fet
     blocks.sort();
     for (height, hash_) in blocks { if !known(hash_) && fetch(hash_, height) == Some(false) { return; } }
 }
-/// Takes over what a peer says about votes. `busy`: blocks are being fetched; `tip`: the height of ours; `block`: asks the peer for one
-fn votes_from(main_: &mpsc::Sender<Event>, peer: &str, list: &[Value], busy: &AtomicBool, tip: &AtomicI64, block: impl Fn(&str) -> Option<Value>) {
+/// Takes over what a peer says about votes; true: there was a valid signature. `busy`: blocks are being fetched; `tip`: the height of ours; `block`: asks the peer for one
+fn votes_from(main_: &mpsc::Sender<Event>, peer: &str, list: &[Value], busy: &AtomicBool, tip: &AtomicI64, block: impl Fn(&str) -> Option<Value>) -> bool {
+    let mut votes = false;
     read_votes(list, SIGNATURES_LISTED, |h| ask(main_, Query::BlockKnown(h.to_string())), |h, height| {
         // while blocks are being fetched, one far above ours would only be thrown away again: its chain can not be looked for now
         if busy.load(Ordering::SeqCst) && height > tip.load(Ordering::Relaxed) + 1 { return None; }
         Some(block(h).map_or(false, |b| matches!(serve_block(main_, b, Some(peer.to_string())).as_deref(), None | Some("exists"))))
-    }, |h, address, sig| { let _ = main_.send(Event::Sig { hash_: h.into(), address: address.into(), sig: sig.into(), sender: Some(peer.to_string()) }); });
+    }, |h, address, sig| { votes = true; let _ = main_.send(Event::Sig { hash_: h.into(), address: address.into(), sig: sig.into(), sender: Some(peer.to_string()) }); });
+    votes
 }
 
 // ---------------------------------------------------------------- HTTP (client)
@@ -783,6 +840,8 @@ struct Node {
     stopping: bool,
     /// the height each peer last named, and when (only for the live page: nobody checks it)
     peer_heights: Arc<Mutex<HashMap<String, (i64, Instant)>>>,
+    /// does this node carry offers (`--offers`), and which peers do
+    carries_offers: bool, boards: offers::Boards,
     /// blocks of the chain that are not in the chain file yet, by hash (`store_blocks`)
     unsaved: crate::appends::Waiting,
     /// where the contents of the blocks are (blocks.rs); None without a data directory: then the chain holds them in memory
@@ -843,7 +902,7 @@ impl Node {
     fn broadcast(&self, path_: &str, mut body: Value, except: Option<&str>) {
         body["kimden"] = self.self_addr.clone().into();
         for peer in self.peers.lock().unwrap().iter() {
-            if Some(peer.as_str()) == except { continue; }
+            if Some(peer.as_str()) == except || (matches!(path_, "/offer" | "/take") && !self.boards.carries(peer)) { continue; }
             let (u, g) = (format!("{}{}", peer, path_), body.to_string());
             if path_ == "/take" { std::thread::spawn(move || offers::send_word(|| peer_http("POST", &u, Some(&g), 2000).map(|(code, _)| code), &offers::AGAIN)); continue; }
             if path_ != "/block" { std::thread::spawn(move || { peer_http("POST", &u, Some(&g), 2000); }); continue; }
@@ -1977,6 +2036,7 @@ impl Node {
             (_, "/tip") => {
                 let mut t = json!({ "tepe": self.z.tip, "yukseklik": height_ });
                 if let Some(f) = crate::final_claims::own_final(&self.z) { t["final"] = json!({ "height": f.height, "hash": f.hash }); }          // without v2 data the answer is unchanged
+                if !self.carries_offers { t["offers"] = false.into(); }          // only then: a peer sends none here, and asks for none
                 j(200, t)
             }
             (_, "/rules") => j(200, self.rules.clone()),
@@ -2015,6 +2075,7 @@ impl Node {
                 disk.extend(self.store.as_ref().and_then(|s| s.status()));
                 if !disk.is_empty() { st["diskWarnings"] = json!(disk); }          // only while a file cannot be written, or a stored block not read back
                 st["mining"] = self.mining.into();
+                st["offers"] = self.carries_offers.into();
                 if let Some(t) = self.mining_held() { st["miningHeld"] = t.into(); let (n, a) = self.asked(); st["miningHeldAsked"] = json!({ "asked": n, "answered": a }); }          // only while a miner of this node has to wait, and since when
                 st["version"] = crate::version::PROGRAM.into();
                 st["peerVersionClaims"] = crate::version::PEERS.lock().unwrap().of(&self.peers.lock().unwrap());          // what they say, not checked
@@ -2797,7 +2858,7 @@ pub fn run_with(mut o: HashMap<String, String>, trust: &crate::join::Trust) {
     let mut d = Node { z: Chain::new_(config), name, self_addr: self_addr.clone(), port, peers: common_peers.clone(), candidates: candidates.clone(), rules, difficulty, data,
         peer_set: peer_set.clone(), tip_seen: (String::new(), Instant::now()), stall_warn_ms, peer_warnings: Vec::new(), rule_notes: Arc::new(Mutex::new(crate::rules::Notes::default())), final_claims: crate::final_claims::Claims::new(((5.0 * block_time_ms) as i64).max(10_000)), ignored_notes: VecDeque::new(), start_warned: None, stored_halt: None, verified: None, resync_last: None, rules_on_disk: false, sync_floor: HashMap::new(), finality_on: o.get("finality").map(|k| k != "0").unwrap_or(true), finality_min, identity, reward, faucet: o.get("faucet").map(|k| k != "0").unwrap_or(false),
         sigs: HashMap::new(), early: Default::default(), member_sets: HashMap::new(), sig_order: VecDeque::new(), signed_by_me: HashMap::new(), clock, clock_offset, mined: 0,
-        envelopes: HashMap::new(), envelope_seen: HashSet::new(), mailboxes: BTreeMap::new(), mails: HashMap::new(), mail_seen: HashSet::new(), mail_bytes: 0, offers: Default::default(), takes: Default::default(), orphans: Default::default(),
+        envelopes: HashMap::new(), envelope_seen: HashSet::new(), mailboxes: BTreeMap::new(), mails: HashMap::new(), mail_seen: HashSet::new(), mail_bytes: 0, carries_offers: offers::carried(&o), boards: Default::default(), offers: Default::default(), takes: Default::default(), orphans: Default::default(),
         sites: BTreeMap::new(), memory_files: HashMap::new(), pending_files: HashMap::new(), site_request: 0, request_plain: false, file_hold: number("file-hold", 900) * 1000, binds: BTreeMap::new(), bridge_on: bridge.open_(), bind_tombs: BTreeMap::new(), bind_signed_tombs: BTreeMap::new(), bind_pending_tombs: BTreeMap::new(), bind_fail_limit: (number("bind-fail-limit", BIND_FAIL_LIMIT as i64).max(1)) as u32, bind_max_age: if o.contains_key("bind-max-age") { number("bind-max-age", 0).max(0) * 86_400_000 } else { BIND_MAX_AGE_MS }, gateway_requests: Vec::new(), gateway_key: gateway_key.clone(), gateway_wait: number("gateway-wait", 120) * 1000, mining_jobs: HashMap::new(), mining_last: HashMap::new(), mining_counter: 0, main_: main_.clone(), busy: Arc::new(AtomicBool::new(false)), fetching: Default::default(), busy_public: Arc::new(AtomicBool::new(false)), rx_window: (Instant::now(), 0), request_from: None, rx_penalty: HashMap::new(), rx_good: HashSet::new(),
         vote_log: VoteLog::open(None, "", "0", false).0, file_high: 0, sync_gate: SyncGate::default(), catching_up: false, stopping: false, withheld_logged: None, height_logged: None, held: Held::default(), halted: None, seen_votes: VoteMemory::default(), known_voters: (String::new(), HashSet::new()), warned_no_finality: false, left_branch: None, test_network: false, start_time: None, mining: false, peer_heights: Default::default(), appends: Default::default(), unsaved: Default::default(), store: None, totals: Default::default(), loaded_votes: Default::default() };
     d.open_store();
@@ -2944,7 +3005,7 @@ pub fn run_with(mut o: HashMap<String, String>, trust: &crate::join::Trust) {
     // threads polling peers: tip (catches missed broadcasts and late joining), finality votes, clock, missing sites and mailboxes, discovery
     {
         let (main1, peers1, busy1, root1, set1, fetching1) = (main_.clone(), common_peers.clone(), d.busy.clone(), d.z.root.clone(), peer_set.clone(), d.fetching.clone());
-        let (self_addr1, name1, heights1) = (self_addr.clone(), d.name.clone(), d.peer_heights.clone());
+        let (self_addr1, name1, heights1, boards1) = (self_addr.clone(), d.name.clone(), d.peer_heights.clone(), d.boards.clone());
         let v2_set = d.z.config.finality_v2_height.is_some();
         if v2_set { resync_run::start(main_.clone(), peer_set.clone(), d.busy.clone(), chain_file.clone(), d.store.clone()); }
         // a node of another network cannot be a peer: every peer in the list (including those given with --peers) is polled now and then; if the network name in its rules
@@ -2992,7 +3053,7 @@ pub fn run_with(mut o: HashMap<String, String>, trust: &crate::join::Trust) {
                 let list = peers1.lock().unwrap().clone();
                 turns.arrived(|h| ask(&main1, Query::BlockKnown(h.into())), Instant::now());
                 let gave = { let mut a = fetching1.lock().unwrap(); a.clear(Instant::now()); std::mem::take(&mut a.lane.gave) };
-                for (p, h, came) in gave { turns.asked(&p, &h, came.then_some(Some("unknown-parent")), Instant::now()); }
+                for (p, h, came) in gave { turns.after_turn(&p, &h, came.as_deref(), Instant::now()); }
                 let next = fetching1.lock().unwrap().next_(busy1.load(Ordering::SeqCst), &list, Instant::now(), || turns.next_(&list, &mut r, Instant::now()));
                 let Some(peer) = next else { continue };
                 let asked = Instant::now();
@@ -3003,6 +3064,7 @@ pub fn run_with(mut o: HashMap<String, String>, trust: &crate::join::Trust) {
                     let id = crate::p2p::context().and_then(|c| c.pins.lock().unwrap().pinned_id(&peer).map(String::from));
                     let _ = main1.send(Event::FinalClaim { peer: peer.clone(), id, claim: answer.as_ref().and_then(crate::final_claims::parse) });
                 }
+                if let Some(t) = &answer { boards1.heard(&peer, t, &list); }
                 if let Some(h) = answer.as_ref().and_then(height_of) { heights1.lock().unwrap().insert(peer.clone(), (h, Instant::now())); }
                 // the other direction: the peer lacks blocks of ours, and may not be able to fetch them
                 let mine = make_request(&main1, "GET", "/tip", Vec::new()).and_then(|r| serde_json::from_slice::<Value>(&r.body).ok()).unwrap_or(Value::Null);
@@ -3022,8 +3084,8 @@ pub fn run_with(mut o: HashMap<String, String>, trust: &crate::join::Trust) {
                 // This thread waits a few seconds for the block. If something came all that time, or the block is here already, the peer has its turn: that has a
                 // thread of its own, and as much time as the line needs
                 let begin = Instant::now();
-                let came = if fetching1.lock().unwrap().has(&tip) { None } else { Some(block_of(&peer, &tip)) };
-                if let (None, _) | (Some(None), true) = (&came, begin.elapsed() >= SLOW_BLOCK) {
+                let came = if fetching1.lock().unwrap().has(&tip) { None } else { Some(block_of(&peer, &tip, begin + SLOW_BLOCK)) };
+                if let (None, _) | (Some(None), true) = (&came, time_was_up(begin.elapsed())) {
                     if let Some(height) = answer.as_ref().and_then(height_of) {
                         let (g, a) = mpsc::channel();
                         let _ = main1.send(Event::Fetch { peer: peer.clone(), hash: tip.clone(), height, response: g });
@@ -3054,21 +3116,24 @@ pub fn run_with(mut o: HashMap<String, String>, trust: &crate::join::Trust) {
         if d.finality_on {
             let (main2, peers2, busy2, finality_height2, tip2) = (main_.clone(), common_peers.clone(), d.busy.clone(), finality_height.clone(), tip_height.clone());
             std::thread::spawn(move || {
-                let mut r = Rng::new_();
+                let (mut r, mut turns) = (Rng::new_(), VotePeers::default());
                 loop {
                     std::thread::sleep(Duration::from_millis(2000));
-                    let peer = match pick(&peers2, &mut r) { Some(e) => e, None => continue };
-                    let list = peer_json(&format!("{}/finality-votes?after={}", peer, finality_height2.load(Ordering::Relaxed)), 3000).and_then(|v| v.as_array().cloned()).unwrap_or_default();
-                    votes_from(&main2, &peer, &list, &busy2, &tip2, |h| block_of(&peer, h));
+                    let l = peers2.lock().unwrap().clone();
+                    let Some(peer) = turns.next_(&l, &mut r, Instant::now()) else { continue };
+                    let (time, url) = (VoteTime::new(), format!("{}/finality-votes?after={}", peer, finality_height2.load(Ordering::Relaxed)));
+                    let list = time.spend(|end| peer_http::json_until(&url, end)).and_then(|v| v.as_array().cloned()).unwrap_or_default();
+                    let votes = votes_from(&main2, &peer, &list, &busy2, &tip2, |h| time.spend(|end| block_of(&peer, h, end)));
+                    turns.took(&peer, &time, votes, Instant::now());
                 }
             });
         }
         let (main3, peers3) = (main_.clone(), common_peers.clone());
         let first_measure = clock_ok;
         std::thread::spawn(move || { let mut measured = first_measure; loop { std::thread::sleep(Duration::from_secs(if measured { 20 } else { 1 })); let l = peers3.lock().unwrap().clone(); if l.is_empty() { continue; } if let Some(y) = clock_measure(&l) { measured = true; let _ = main3.send(Event::Clock(y.0, y.1)); } } });
-        offers::follow_takes(main_.clone(), common_peers.clone(), Duration::from_secs(number("peer-interval", 20).max(1) as u64));
+        if d.carries_offers { offers::follow_takes(main_.clone(), common_peers.clone(), d.boards.clone(), Duration::from_secs(number("peer-interval", 20).max(1) as u64)); }
         // fill in missing pages and mailboxes from peers: a node that joined late or was down catches up this way
-        let (main4, peers4, interval, rpc4) = (main_.clone(), common_peers.clone(), number("peer-interval", 20).max(1) as u64, bridge.clone());
+        let (main4, peers4, interval, rpc4, boards4) = (main_.clone(), common_peers.clone(), number("peer-interval", 20).max(1) as u64, bridge.clone(), d.carries_offers.then(|| d.boards.clone()));
         std::thread::spawn(move || {
             let mut r = Rng::new_();
             // mail reconciliation memory: this bucket of this peer was checked in this state (not asked again until it changes); records that could not be stored are not requested again
@@ -3116,7 +3181,7 @@ pub fn run_with(mut o: HashMap<String, String>, trust: &crate::join::Trust) {
                     }
                 }
                 let own = |m: &str, p: &str, b: Vec<u8>| make_request(&main4, m, p, b).and_then(|y| serde_json::from_slice(&y.body).ok());
-                offers::catch_up(&peer, &mut boards, &own);
+                if let Some(peer) = boards4.as_ref().and_then(|b| b.pick(&peers4, &mut r)) { offers::catch_up(&peer, &mut boards, &own); }
                 let ours: HashMap<String, i64> = make_request(&main4, "GET", "/sites", Vec::new()).and_then(|y| serde_json::from_slice::<Value>(&y.body).ok()).and_then(|v| v.as_array().cloned()).unwrap_or_default().iter().map(|x| (x["sahip"].as_str().unwrap_or("").to_string(), x["surum"].as_i64().unwrap_or(0))).collect();
                 for x in peer_json(&format!("{}/sites", peer), 3000).and_then(|v| v.as_array().cloned()).unwrap_or_default() {
                     let owner = x["sahip"].as_str().unwrap_or("");
@@ -3411,7 +3476,7 @@ mod tests {
         Node { z: Chain::new_(Config::from_rules(&rules, 1)), name: "t".into(), self_addr: "http://127.0.0.1:1".into(), port: 1, peers: Default::default(), candidates: Default::default(), rules, difficulty: 1, data: None,
             peer_set: Arc::new(Mutex::new(PeerSet::new(PeerSettings::default(), Default::default()))), tip_seen: (String::new(), Instant::now()), stall_warn_ms: 600_000, peer_warnings: Vec::new(), rule_notes: Default::default(), final_claims: crate::final_claims::Claims::new(120_000), ignored_notes: VecDeque::new(), start_warned: None, stored_halt: None, verified: None, resync_last: None, rules_on_disk: false, sync_floor: HashMap::new(),
             finality_on: true, finality_min: 3, identity: Identity::new_(), reward: "0".repeat(88), faucet: false, sigs: HashMap::new(), early: Default::default(), member_sets: HashMap::new(), sig_order: VecDeque::new(), signed_by_me: HashMap::new(), clock: ClockGuard::new(0), clock_offset: 0, mined: 0,
-            envelopes: HashMap::new(), envelope_seen: HashSet::new(), mailboxes: BTreeMap::new(), mails: HashMap::new(), mail_seen: HashSet::new(), mail_bytes: 0, offers: Default::default(), takes: Default::default(), orphans: Default::default(),
+            envelopes: HashMap::new(), envelope_seen: HashSet::new(), mailboxes: BTreeMap::new(), mails: HashMap::new(), mail_seen: HashSet::new(), mail_bytes: 0, carries_offers: true, boards: Default::default(), offers: Default::default(), takes: Default::default(), orphans: Default::default(),
             sites: BTreeMap::new(), memory_files: HashMap::new(), pending_files: HashMap::new(), site_request: 0, request_plain: false, file_hold: 900_000, binds: BTreeMap::new(), bridge_on: false, bind_tombs: BTreeMap::new(), bind_signed_tombs: BTreeMap::new(), bind_pending_tombs: BTreeMap::new(), bind_fail_limit: 6, bind_max_age: 0,
             gateway_requests: Vec::new(), gateway_key: "k".into(), gateway_wait: 120_000, mining_jobs: HashMap::new(), mining_last: HashMap::new(), mining_counter: 0, main_, busy: Default::default(), fetching: Default::default(), busy_public: Default::default(), rx_window: (Instant::now(), 0), request_from: None, rx_penalty: HashMap::new(), rx_good: HashSet::new(),
             vote_log: VoteLog::open(None, "", "0", false).0, file_high: 0, sync_gate: SyncGate::default(), catching_up: false, stopping: false, withheld_logged: None, height_logged: None, held: Held::default(), halted: None, seen_votes: VoteMemory::default(), known_voters: (String::new(), HashSet::new()), warned_no_finality: false, left_branch: None, test_network: false, start_time: None, mining: false, peer_heights: Default::default(), appends: Default::default(), unsaved: Default::default(), store: None, totals: Default::default(), loaded_votes: Default::default() }
@@ -3725,6 +3790,29 @@ mod tests {
         for why in ["hash", "bad-pow", "settled", "time-far-ahead"] { assert_eq!(paused(Some(Some(why))), (true, 2), "refused: {why}"); }
         assert_eq!(paused(Some(None)), (false, 0), "a good one starts anew");
         for why in ["time-ahead", "closed", "exists", "unknown-parent", "in-turn"] { assert_eq!(paused(Some(Some(why))), (false, 1), "{why} says nothing about the peer"); }
+        // one block from the future after the other: from the third on it is a miss like any other, until it gives a good one
+        let mut t = Turns::new(600_000);
+        t.served("good", now);
+        let ahead = |t: &mut Turns, tip: &str, now: Instant| { t.asked("x", tip, Some(Some("time-ahead")), now); (t.about["x"].missed, t.may_fetch(&l, "x", now)) };
+        // the same one is asked for until its time has come
+        for _ in 0..10 { assert_eq!(ahead(&mut t, "1", now), (0, true)); }
+        assert_eq!(["2", "3", "3", "4"].map(|h| ahead(&mut t, h, now)), [(0, true), (1, true), (1, true), (2, false)]);
+        t.served("x", now);
+        assert_eq!(["5", "6"].map(|h| ahead(&mut t, h, now)), [(0, true); 2]);
+        // ten minutes later it is no row any more
+        assert_eq!(["7", "8", "9"].map(|h| ahead(&mut t, h, now + Turns::FORGOTTEN)), [(0, true), (0, true), (1, true)]);
+        // those that came in its turn count the same, and each is a good block when it is taken
+        let mut t = Turns::new(600_000);
+        t.served("good", now);
+        for h in ["1", "2", "3", "4"] { t.after_turn("x", h, Some("time-ahead"), now); }
+        assert!(t.about["x"].missed == 2 && !t.may_fetch(&l, "x", now));
+        t.arrived(|h| h == "4", now);
+        assert!(t.about["x"].missed == 0 && t.may_fetch(&l, "x", now));
+        for (came, missed) in [(Some("unknown-parent"), 0), (None, 1), (Some("bad-pow"), 2)] { t.after_turn("x", "h", came, now); assert_eq!(t.about["x"].missed, missed, "{came:?}"); }
+        // the own clock is behind: when nobody has given a good block for three minutes, all are asked
+        let mut t = Turns::new(600_000);
+        for p in ["x", "good"] { t.served(p, now); for (i, h) in ["1", "2", "3", "4", "5"].iter().enumerate() { t.asked(p, h, Some(Some("time-ahead")), now + SEC(120 + i as u64)); } }
+        assert_eq!([170, 180].map(|s| l.iter().filter(|p| t.may_fetch(&l, p, now + SEC(s))).count()), [1, 2]);
         // the chain below it is fetched: its block is remembered, and when it is here, the peer has served it
         let mut t = Turns::new(600_000);
         t.asked("x", "h", None, now);
@@ -3828,6 +3916,35 @@ mod tests {
         assert!(round(&mut t, &l, &mut r, now) == "liar slow" && t.all_mute);
         t.spoke("slow");
         assert!(!t.all_mute && t.about["liar"].ask_from.is_none());
+    }
+    #[test]
+    fn one_time_for_a_list_of_votes_and_its_blocks() {
+        let (now, l, mut r) = (Instant::now(), list_of("slow quick"), Rng(7));
+        let time = VoteTime::new();
+        let first = time.spend(|end| { std::thread::sleep(Duration::from_millis(300)); end });
+        let second = time.spend(|end| end.saturating_duration_since(Instant::now()));
+        assert_eq!((SLOW_BLOCK, VoteTime::MOST, VotePeers::SLOW, VotePeers::REST), (SEC(6), SEC(10), SEC(5), SEC(60)));
+        assert_eq!([5_800, 5_900, 6_000].map(|ms| time_was_up(Duration::from_millis(ms))), [false, true, true]);
+        assert!(first > now + VoteTime::MOST - SEC(1) && second <= VoteTime::MOST - Duration::from_millis(300), "{second:?}");
+        let used = |s: u64| VoteTime { left: Cell::new(VoteTime::MOST.saturating_sub(SEC(s))) };
+        let mut t = VotePeers::default();
+        let mut asked = |t: &mut VotePeers, l: &[String], at: Instant| { let mut a: Vec<String> = (0..60).filter_map(|_| t.next_(l, &mut r, at)).collect(); a.sort(); a.dedup(); a.join(" ") };
+        t.took("quick", &used(1), true, now);
+        t.took("slow", &used(4), true, now);
+        assert_eq!(asked(&mut t, &l, now), "quick slow");
+        t.took("slow", &used(5), true, now);
+        assert_eq!((asked(&mut t, &l, now + SEC(59)), asked(&mut t, &l[..1], now)), ("quick".into(), "slow".into()));
+        assert_eq!(asked(&mut t, &l, now + SEC(60)), "quick slow");
+        // all are slow: the own line, and all are asked
+        for p in ["slow", "quick"] { t.took(p, &used(10), true, now); }
+        assert_eq!((asked(&mut t, &l, now), asked(&mut t, &[], now)), ("quick slow".into(), String::new()));
+        // the quick one gives no votes, or has given none for three minutes: the slow one has no rest beside it
+        let mut t = VotePeers::default();
+        for votes in [false, true] {
+            t.took("quick", &used(0), votes, now);
+            t.took("slow", &used(9), true, now + SEC(150));
+            assert_eq!([150, 180].map(|s| asked(&mut t, &l, now + SEC(s))), [if votes { "quick" } else { "quick slow" }, "quick slow"]);
+        }
     }
     #[test]
     fn a_paused_peer_is_asked_when_no_other_is_of_use() {

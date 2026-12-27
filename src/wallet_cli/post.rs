@@ -1,7 +1,7 @@
 //! Messages on the command line and for a program (`msg-send`, `msg-read`): the node behind `messages::Relay`, and how a reading and a send are printed.
 use super::*;
 use crate::client::{get_within, hand_over_within, request_within, Cut};
-use crate::messages::{clock_is_off, longest_text, Message, Missing, Put, Reading, Relay, Sent};
+use crate::messages::{clock_is_off, longest_text, DAYS_BACK, Message, Missing, Put, Reading, Relay, Sent};
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
@@ -61,8 +61,9 @@ pub(super) fn published(node_: &str, owner: &str) -> Outcome<Option<Published>> 
 }
 /// The own mailbox: the keys to read with, and which one the network has: `yeni` (the one of this epoch), `eski` (an earlier one, answers still arrive), `yok`
 /// (none: nobody can write to this account), `bilinmiyor` (the node did not say). `incomplete`: `ring` has not the keys that the published manifest names. `clock_off`: the clock of
-/// this computer is wrong, so nothing was announced, and what is asked for by it lies under other days
-pub(super) struct Own { pub ring: EpochKeyring, pub old: (x25519_dalek::StaticSecret, String), pub state: &'static str, pub incomplete: bool, pub clock_off: bool }
+/// this computer is wrong, so nothing was announced, and what is asked for by it lies under other days; it is not compared when the node did not say at the beginning. `older`: messages that
+/// the nodes still have may lie under another key than the one of this epoch and the one of the epoch before (`out_of_reach`)
+pub(super) struct Own { pub ring: EpochKeyring, pub old: (x25519_dalek::StaticSecret, String), pub state: &'static str, pub incomplete: bool, pub clock_off: bool, pub older: bool }
 /// The epochs whose keys others wrote to until a short time ago, the last one first: the published one (`epoch`, if it is not the one of now), and those that its manifest names.
 /// The nodes keep mail for 30 days and messages for less, so each one stays for as long after the end of the epoch that replaced it
 fn earlier(epoch: Option<i64>, p: &Published, this: i64, now: i64) -> Vec<i64> {
@@ -77,6 +78,20 @@ fn earlier(epoch: Option<i64>, p: &Published, this: i64, now: i64) -> Vec<i64> {
     l.truncate(EARLIER);
     l
 }
+/// May messages that the nodes still have have been written to a key that is neither the one of this epoch nor the one before? Yes, if such a key is published, or was
+/// replaced so late. When in its epoch a key was announced nobody says, so the end of that epoch counts
+pub(super) fn out_of_reach(epoch: Option<i64>, p: &Published, this: i64, now: i64) -> bool {
+    let far = |e: i64| !(0..=1).contains(&(this - e));
+    let Some(epoch) = epoch else { return true };
+    let mut next = epoch;
+    if far(epoch) { return true; }
+    for e in &p.before {
+        if next.saturating_add(1).saturating_mul(EPOCH_MS).saturating_add((DAYS_BACK + 1) * DAY_MS) <= now { break; }
+        if far(*e) { return true; }
+        next = *e;
+    }
+    false
+}
 /// `surum` of a new manifest: later than the one that is there, also when that one came from a computer whose clock was ahead. Otherwise the start of the epoch, since the moment
 /// itself would tell everybody when this account was used, and a message often follows at once; and one more for each earlier epoch that it names. So of two that were made
 /// in one epoch the one that knows more wins, wherever the nodes saw it first
@@ -88,11 +103,12 @@ pub(super) fn open_mailbox(node_: &str, t: &[u8], h: &Account) -> Own {
     let current = ring.current(now).map(|c| c.2).expect("the current epoch key is always derived");
     // Without an answer nothing is announced: the new manifest would forget the earlier keys that the one there names, and the wallet has no other memory of them
     let look = || published(node_, &h.address).or_else(|_| published(node_, &h.address));
-    let Ok(mut there) = look() else { return Own { ring, old, state: "bilinmiyor", incomplete: true, clock_off: false } };
+    let Ok(mut there) = look() else { return Own { ring, old, state: "bilinmiyor", incomplete: true, clock_off: false, older: false } };
     let named = |there: &Option<Published>| match there { Some(p) if p.to.mailbox == current => "yeni", Some(_) => "eski", None => "yok" };
-    let mut before = Vec::new();
+    let (mut before, mut older) = (Vec::new(), false);
     if let Some(p) = &there {
         let epoch = if p.to.mailbox == old.1 { None } else { ring.add_published(t, &p.to.mailbox, now) };
+        older = out_of_reach(epoch, p, epoch_of(now, EPOCH_MS), now);
         before = earlier(epoch.filter(|_| p.to.mailbox != current), p, epoch_of(now, EPOCH_MS), now);
         for e in &before { ring.add_late(t, *e, now); }
     }
@@ -103,10 +119,10 @@ pub(super) fn open_mailbox(node_: &str, t: &[u8], h: &Account) -> Own {
         let manifest = mailbox_manifest_after(h, &current, version(now, there.as_ref().map(|p| p.version), before.len()), &OWN_CAPS, &before);
         let stamp = prepare_stamp(&format!("kutu|{}", sha(&manifest.to_string())), MAILBOX_BITS);
         let _ = hand_over_within(&format!("{}/mailbox-of", node_), &json!({ "beyan": manifest, "damga": stamp }), Duration::from_secs(60), 100_000);
-        match look() { Ok(x) => there = x, Err(_) => return Own { ring, old, state: "bilinmiyor", incomplete: false, clock_off: false } }
+        match look() { Ok(x) => there = x, Err(_) => return Own { ring, old, state: "bilinmiyor", incomplete: false, clock_off: false, older } }
     }
     let state = named(&there);
-    Own { ring, old, state, incomplete: false, clock_off }
+    Own { ring, old, state, incomplete: false, clock_off, older }
 }
 pub(super) const NOT_OPEN: &str = "the node did not take the announcement of your mailbox";
 pub(super) const NOT_SAID: &str = "the node did not say whether it has your mailbox";
@@ -125,8 +141,8 @@ pub(super) fn mailbox_note(own: &Own) {
 #[derive(Default)]
 pub(super) struct Data { asked: Cell<Option<bool>>, code: Cell<Option<&'static str>> }
 impl Data {
-    /// `msg-send --as json` (true) or `msg-read --as lines` (false)
-    pub fn expect(&self, command: &str, form: Option<&str>) -> bool { self.asked.set(match (command, form) { ("msg-send", Some("json")) => Some(true), ("msg-read", Some("lines")) => Some(false), _ => None }); self.asked.get().is_some() }
+    /// `msg-send --as json`, `msg-room` (true) or `msg-read --as lines` (false)
+    pub fn expect(&self, command: &str, form: Option<&str>) -> bool { self.asked.set(match (command, form) { ("msg-send", Some("json")) | ("msg-room", _) => Some(true), ("msg-read", Some("lines")) => Some(false), _ => None }); self.asked.get().is_some() }
     /// The error with this code. The codes and what each of them says about whether something went out: PROTOCOL.md, "Messages"
     pub fn code(&self, code: &'static str, text: String) -> String { self.code.set(Some(code)); text }
     /// What the caller piped in cannot be read, so not even the command is known: it gets an answer all the same
@@ -164,13 +180,13 @@ const LINE: usize = 500_000;
 const PRINTED_AT_MOST: usize = 14_000_000;
 /// So many envelopes that do not open are named. The nodes keep 200 under a tag
 const HIDDEN: usize = 5_000;
-/// The names of the people in one answer. The node is asked for them for a minute in all; after that, and if it knows none, people have their address only
+/// The names of the people in one answer. The node is asked for them for this `time` in all; after that, and if it knows none, people have their address only
 pub(super) struct Names<'a> { node_: &'a str, until: Instant, known: HashMap<String, Option<String>> }
 impl<'a> Names<'a> {
-    pub fn new(node_: &'a str) -> Self { Names { node_, until: Instant::now() + Duration::from_secs(60), known: HashMap::new() } }
+    pub fn new(node_: &'a str, time: Duration) -> Self { Names { node_, until: Instant::now() + time, known: HashMap::new() } }
     pub fn of(&mut self, address: &str) -> Option<String> {
         if let Some(n) = self.known.get(address) { return n.clone(); }
-        let name = if Instant::now() < self.until { known_name(self.node_, address) } else { None };
+        let name = known_name(self.node_, address, self.until);
         self.known.insert(address.to_string(), name.clone());
         name
     }
@@ -192,23 +208,26 @@ pub(super) fn one_list(r: &Reading, names: &mut Names) -> (Value, bool) {
 fn item(m: &Message, names: &mut Names) -> Value {
     let name = if m.valid { names.of(&m.who) } else { None };
     json!({ "id": m.id, "gecici": m.one_time_key, "yon": if m.out { "giden" } else { "gelen" }, "kisi": m.who, "kisiJj": write_address(&m.who).unwrap_or_default(), "kisiAd": name.unwrap_or_default(),
-        "metin": m.whole_text(), "zaman": m.time, "imzaTamam": m.valid, "imzaTuru": "hesap" })
+        "metin": m.whole_text(), "zaman": m.time, "imzaTamam": m.valid, "imzaTuru": if m.permitted { "izin" } else { "hesap" } })
 }
-/// A reading as lines of at most 1 MB. The last one says so: a wallet that was stopped half way would look like a short list
-pub(super) fn reading_lines(node_: &str, mut r: Reading, address: &str, state: &str) -> Vec<String> {
-    let (mut lines, mut part, mut size, mut all, mut names) = (Vec::new(), Vec::new(), 0, 0, Names::new(node_));
+/// A reading as lines of at most 1 MB. The last one says so: a wallet that was stopped half way would look like a short list. `to`: the line that is answered, in a session, and its `eskiAnahtar`
+pub(super) fn reading_lines(mut r: Reading, address: &str, state: &str, to: Option<(&Value, bool)>, mut names: Names) -> Vec<String> {
+    let line = |v: Value| { let Value::Object(v) = v else { unreachable!() }; Value::Object(to.map(|n| ("to".to_string(), n.0.clone())).into_iter().chain(v).collect()).to_string() };
+    let (mut lines, mut part, mut size, mut all) = (Vec::new(), Vec::new(), 0, 0);
     for m in &r.messages {
         let x = item(m, &mut names);
         let n = x.to_string().len() + 1;
         all += n;
         if all > PRINTED_AT_MOST { r.more = true; break; }
-        if size + n > LINE && !part.is_empty() { lines.push(json!({ "mesajlar": std::mem::take(&mut part) }).to_string()); size = 0; }
+        if size + n > LINE && !part.is_empty() { lines.push(line(json!({ "mesajlar": std::mem::take(&mut part) }))); size = 0; }
         size += n;
         part.push(x);
     }
     r.more |= r.hidden.len() > HIDDEN;
     r.hidden.truncate(HIDDEN);
-    lines.push(json!({ "mesajlar": part, "son": true, "adres": address, "kutu": state, "enCok": longest_text(), "gosterilmeyen": r.hidden, "gidenEksik": r.copies_missing, "dahaVar": r.more }).to_string());
+    let mut last = json!({ "mesajlar": part, "son": true, "adres": address, "kutu": state, "enCok": longest_text(), "gosterilmeyen": r.hidden, "gidenEksik": r.copies_missing, "dahaVar": r.more });
+    if let Some((_, older)) = to { last["eskiAnahtar"] = json!(older); }
+    lines.push(line(last));
     lines
 }
 
@@ -220,7 +239,11 @@ mod tests {
         let one = |i: usize| Message { id: format!("{i:016x}"), one_time_key: "a".repeat(88), out: false, copy: false, who: String::new(), subject: String::new(), text: "\u{1}".repeat(1_500), time: 5, ..Default::default() };
         for (n, hidden) in [(0, 0), (1, 5_001), (1_300, 5_000), (2_000, 0)] {
             let r = Reading { messages: (0..n).map(one).collect(), hidden: vec!["b".repeat(88); hidden], ..Default::default() };
-            let lines = reading_lines("", r, "me", "yeni");
+            // in a session each line names the question
+            let (r, asked) = (r, json!(41));
+            let to = (n == 1_300).then_some((&asked, true));
+            let lines = reading_lines(r, "me", "yeni", to, Names::new("", Duration::ZERO));
+            assert!(lines.iter().all(|l| l.starts_with("{\"to\":41,") == to.is_some()));
             assert!(lines.iter().all(|l| l.len() < 1_000_000 && !l.contains('\n')));
             assert_eq!(lines.len() > 20, n > 1_000);
             let v: Vec<Value> = lines.iter().map(|l| serde_json::from_str(l).unwrap()).collect();
@@ -234,11 +257,33 @@ mod tests {
             if n == 0 { continue; }
             // the other form: what a record names as its sender can be long too, and is not counted by anybody else
             let named = |i| Message { named: "\u{1}".repeat(1_400), text: String::new(), ..one(i) };
-            let (l, cut) = one_list(&Reading { messages: (0..n).map(named).collect(), ..Default::default() }, &mut Names::new(""));
+            let (l, cut) = one_list(&Reading { messages: (0..n).map(named).collect(), ..Default::default() }, &mut Names::new("", Duration::ZERO));
             let (size, l) = (l.to_string().len(), l.as_array().unwrap().clone());
             assert!(size < 15_000_000 && cut == (n > 1_640) && cut == (l.len() < n), "{size} {}", l.len());
             assert_eq!(v.last().unwrap()["gosterilmeyen"].as_array().unwrap().len(), hidden.min(HIDDEN));
         }
+    }
+    /// A node that takes the question and says nothing: the time for the names is over all the same, and the next one is not asked for
+    #[test]
+    fn the_names_have_an_end() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let node = format!("http://{}", l.local_addr().unwrap());
+        let begun = Instant::now();
+        let mut names = Names::new(&node, Duration::from_secs(1));
+        assert!(names.of(&"a".repeat(88)).is_none() && names.of(&"b".repeat(88)).is_none());
+        assert!(begun.elapsed() < Duration::from_secs(4), "{:?}", begun.elapsed());
+    }
+    #[test]
+    fn a_key_that_no_session_has() {
+        let p = |before: &[i64]| Published { to: RecipientBox { mailbox: String::new(), caps: vec![] }, version: 0, before: before.to_vec() };
+        let at = |day: i64| 100 * EPOCH_MS + day * DAY_MS;
+        for (published, before, day, yes) in [
+            (Some(100), &[][..], 1, false), (Some(99), &[], 1, false), (Some(97), &[], 29, true), (None, &[], 1, true), (Some(101), &[100], 29, true),
+            // replaced in this epoch, nobody says when; a session that ended before it began, or another command, may have done it
+            (Some(100), &[97], 29, true), (Some(100), &[99], 29, false), (Some(100), &[99, 101], 1, true),
+            // replaced in the epoch before: its last messages are gone eight days after the end of that one
+            (Some(100), &[99, 98], 7, true), (Some(100), &[99, 98], 8, false), (Some(99), &[98], 7, true), (Some(99), &[98], 8, false),
+        ] { assert_eq!(out_of_reach(published, &p(before), 100, at(day)), yes, "{published:?} {before:?} {day}"); }
     }
     /// An earlier epoch is named for 30 days after the end of the one that replaced it. A month later one does not know it any more, however regularly the wallet is used
     #[test]

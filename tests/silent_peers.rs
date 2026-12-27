@@ -418,7 +418,7 @@ fn a_node_on_a_slow_line_catches_up() {
     assert!(log.contains("by more than 10 blocks: fetching them") && log.contains("follows on a block that this node has") && !log.contains("broke off"), "{log}");
 }
 
-/// The newest block has 75 kB, and 300 ms each way and 9 kB a second bring 50 kB in the 6 seconds that a small answer has
+/// The newest block has 75 kB, and 300 ms each way and 9 kB a second bring less than 50 kB in the 6 seconds that the first request for it has, with connection and handshake
 #[test]
 fn a_large_newest_block_comes_over_a_slow_line() {
     let mut n = Net::new("large");

@@ -232,7 +232,8 @@ mod tests {
     fn anchors_and_remembered_peers_are_tried_until_their_names_have_an_address() {
         let ((anchor, _), (other, asked), up) = (node(), node(), Arc::new(AtomicBool::new(false)));
         let u = up.clone();
-        let a = around(Names::new(move |n| u.load(Ordering::SeqCst).then(|| if n.starts_with("peer.") { anchor } else { other }), Duration::ZERO));
+        // two names are looked up at once: an answer that is not kept at all could be gone, by the lookup of the other name, before the one who asked has read it
+        let a = around(Names::new(move |n| u.load(Ordering::SeqCst).then(|| if n.starts_with("peer.") { anchor } else { other }), Duration::from_secs(60)));
         let mut known = Known::default();
         known.learn(&[("http://known.example:1".into(), "v4:9.9".into(), 1)], 1);
         let mut d = Discovery::new(known, vec![NAMED.into()]);

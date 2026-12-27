@@ -161,7 +161,7 @@ pub struct Record {
     pub left: Option<Value>,
 }
 /// the node options join.json may carry. `network` and `block-time` are for the first start of a new network; from then on rules.json holds
-pub const KEPT: [&str; 9] = ["port", "peers", "mine", "reward", "mining-thread", "mine-only-idle", "mine-alone", "network", "block-time"];
+pub const KEPT: [&str; 10] = ["port", "peers", "mine", "reward", "mining-thread", "mine-only-idle", "mine-alone", "offers", "network", "block-time"];
 impl Record {
     /// Ok(None): no such file
     pub fn load(dir: &Path) -> Result<Option<Record>, String> {
