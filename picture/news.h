@@ -393,8 +393,8 @@ static void haberBosalt() {
 }
 static bool haberBurada();
 // One that was taken back before it was on the screen stayed for good on Server 2022 (3 of 3; in one of them the icon had been put there anew, and it still stood there right after. Windows 10 itself was not tried), and Server 2025 says that it shows one up to 0.2 s before it does. So it goes when it is really there, or a second
-// after Windows has said so; and one that Windows shows only after the menu was closed goes then. Until Windows has said it nothing is sent, also not before the next one is given: whether an empty one does harm that
-// early is not measured. So one can still be seen once in the few ms before Windows says it, and one that is never said to be shown ("do not disturb") can stand in the list of Windows until it comes up
+// after Windows has said so; and one that Windows shows only after the menu was closed goes then. Until Windows has said it nothing is sent: on Server 2022 the window of one that was taken back that
+// early outlived the icon (5 of 7, and none of 5 after Windows had said it; Server 2025 none of 12, 29.12.2026). So one can still be seen once in the few ms before Windows says it, and one that is never said to be shown ("do not disturb") can stand in the list of Windows until it comes up
 static void haberCekBak(ULONGLONG simdi) {
   if (haberGec && haberGoruldu && (simdi - haberGosterAn >= 1000 || haberBurada())) haberBosalt();
 }
