@@ -326,8 +326,7 @@ static void haberIleri() { // the next one, if none is on the screen
   const bool vardi = std::exchange(haberVar, true), goruldu = std::exchange(haberGoruldu, false);
   const ULONGLONG an = std::exchange(haberAn, GetTickCount64());
   haberVerildi = true;
-  if (haberGec) kayit("bildirim hic gosterilmeden geri alindi, sonraki veriliyor");
-  if (haberListede || haberGec) haberGonder(L"", L""); // the one that nobody saw goes out of the list of Windows, and one that was to go and was never shown is not shown any more
+  if (haberListede) haberGonder(L"", L""); // the one that nobody saw goes out of the list of Windows
   if (!haberGonder(h.ust, h.yazi, haberRengi(h))) { // not taken (the taskbar is gone): it waits for haberBak or tepsiKoy
     haberSira.insert(haberSira.begin(), h);
     haberBu = once;
@@ -352,10 +351,6 @@ static void haberYeniden() { // the icon was put there again: what stood on the 
 }
 static void haberBak(ULONGLONG simdi) { // Windows does not always say that a notice is over, and in its quiet time it does not show one: that must not hold up the others
   if (haberVerildi && haberVar && !haberGoruldu && simdi - haberAn >= 20000) haberBorclu(true);
-  if (haberGec && !haberGoruldu && simdi - haberAn >= 20000) { // with "do not disturb" on it is never said to be shown, and stands in the list of Windows. If it does come up later, it is taken back then
-    haberGec = false;
-    haberGonder(L"", L"");
-  }
   if (haberVerildi && simdi - haberAn >= (!haberGoruldu ? 20000u : !haberSira.empty() && takasMi(haberSira[0]) ? 30000u : 300000u)) haberVerildi = false;
   int ne = 0;
   for (int n = 0; n < 2; n++)
@@ -397,8 +392,9 @@ static void haberBosalt() {
   kayit("bildirim geri alindi: %d ms sonra, Windows gostermisti %d, kabul %d", (int)(GetTickCount64() - haberAn), (int)haberGoruldu, (int)oldu);
 }
 static bool haberBurada();
-// One that was taken back before it was on the screen stayed for good on Server 2022 (3 of 3, seen before the icon was put there anew for that; Windows 10 itself was not tried), and Server 2025 says that it shows one up to 0.2 s before it does. So it goes when it is really there, or a second
-// after Windows has said so; and one that Windows shows only after the menu was closed goes then
+// One that was taken back before it was on the screen stayed for good on Server 2022 (3 of 3; in one of them the icon had been put there anew, and it still stood there right after. Windows 10 itself was not tried), and Server 2025 says that it shows one up to 0.2 s before it does. So it goes when it is really there, or a second
+// after Windows has said so; and one that Windows shows only after the menu was closed goes then. Until Windows has said it nothing is sent: on Server 2022 the window of one that was taken back that
+// early outlived the icon (5 of 7, and none of 5 after Windows had said it; Server 2025 none of 12, 29.12.2026). So one can still be seen once in the few ms before Windows says it, and one that is never said to be shown ("do not disturb") can stand in the list of Windows until it comes up
 static void haberCekBak(ULONGLONG simdi) {
   if (haberGec && haberGoruldu && (simdi - haberGosterAn >= 1000 || haberBurada())) haberBosalt();
 }
@@ -406,10 +402,6 @@ static void haberGitsin() {
   haberGec = true;
   haberCekBak(GetTickCount64());
   if (haberGec && haberGoruldu) haberSaatKur();
-}
-static void haberKayipGitsin() { // the one that nobody saw is over: out of the list of Windows. One that was never said to be shown has had its 20 s
-  haberSessiz = false;
-  haberGonder(L"", L"");
 }
 static bool haberBitmis() { return haberGoruldu && !haberVerildi && !bildirimVar(); } // it was shown and has left the screen, perhaps long ago: one that comes up from now on is somebody else's. If somebody else's stands there at this moment, it is taken for ours, and the icon is put there anew once for nothing: that Windows 10 calls one of ours over is no proof that it left the screen
 static void haberCek(bool resimde) { // resimde: the menu on the picture. Whoever opens the icon's own window or menu has found what the notice of the first start is about
@@ -420,7 +412,7 @@ static void haberCek(bool resimde) { // resimde: the menu on the picture. Whoeve
         if (ilk(h)) haberYerDus(h);
         return ilk(h);
       }), l->end());
-  if (!resimde && (haberListede || haberSessiz) && ilk(haberSonKayip)) haberKayipGitsin();
+  if (!resimde && haberListede && ilk(haberSonKayip)) haberGonder(L"", L"");
   if (!haberVar) return; // one that was taken back a moment ago is looked for all the same (haberBakis)
   const Haber h = haberBu;
   if (birKezMi(h) && haberBitmis()) return; // it stays in the list of Windows, where a click still leads to what it is about
@@ -492,7 +484,7 @@ static void haberAyikla(const std::function<bool(Haber&)>& bitti) { // bitti: th
     return true;
   };
   for (std::vector<Haber>* l : {&haberSira, &haberBorc}) l->erase(std::remove_if(l->begin(), l->end(), gider), l->end());
-  if ((haberListede || haberSessiz) && bitti(haberSonKayip) && !haberVar) haberKayipGitsin();
+  if (haberListede && bitti(haberSonKayip) && !haberVar) haberGonder(L"", L""); // out of the list of Windows
   if (haberVar && gider(haberBu)) {
     const bool bitmis = haberBitmis();
     haberVar = haberVerildi = false;

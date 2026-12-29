@@ -130,7 +130,7 @@ static void akisDene(const std::function<void(const char*, bool)>& bak) {
   auto don = [&](const std::function<bool()>& oldu, int ms) {
     MSG m;
     for (const ULONGLONG son = GetTickCount64() + ms; !oldu() && GetTickCount64() < son; Sleep(2))
-      while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
+      while (!oldu() && PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { // asked after each message: with slow frames there is always another one, and what lasts for a moment only would be over before it is asked
         DispatchMessageW(&m);
         if (!akisYolda()) continue;
         GdiFlush();
@@ -4015,30 +4015,24 @@ static int kendiniDene(const std::wstring& yol) {
         haberGeri(HB_SONUC, 3);
         haberVer(3, L"x", L"second", HB_SONUC);
         denemeVerirken = nullptr;
-        bak("one that was read unseen is not shown any more once the next one is given", soylenen == std::vector<std::wstring>{L"first", L"", L"second"});
+        bak("one that was read before Windows had shown it: nothing empty is sent, and the next one is given and stays", soylenen == std::vector<std::wstring>{L"first", L"second"} && haberVar && !haberGec);
         temiz();
         // with "do not disturb" on it goes into the list of Windows, and is never said to be shown
         haberVer(3, L"x", L"y", HB_SONUC);
         haberGeri(HB_SONUC, 3);
-        haberBak(haberAn + 19999);
-        const bool dahaDegil = haberGec && !geriAlindi();
-        haberBak(haberAn + 20000);
-        const bool listeden = geriAlindi() && !haberGec && !haberBakis;
-        wcscpy_s(haberSon.szInfo, L"-");
         haberBak(haberAn + 25000);
-        const bool birDefa = !geriAlindi();
+        const bool dahaDegil = haberGec && !geriAlindi() && !haberBakis;
         goster();
-        bak("read, and never said to be shown: out of the list of Windows after 20 s, once. If it comes up after that, it is taken back", dahaDegil && listeden && birDefa && geriAlindi());
+        bak("read, and never said to be shown: it is let be, and taken back if it comes up after all", dahaDegil && geriAlindi());
         temiz();
         haberVer(3, L"x", L"y", HB_SONUC);
         haberBak(haberAn + 20000);
         wcscpy_s(haberSon.szInfo, L"-");
         const bool borclu = haberBorc.size() == 1;
         haberGeri(HB_SONUC, 3);
-        const bool okununca = geriAlindi() && haberBorc.empty();
-        wcscpy_s(haberSon.szInfo, L"-");
+        const bool okununca = !geriAlindi() && haberBorc.empty();
         goster();
-        bak("the same, read only after that time: out of the list at once", borclu && okununca && geriAlindi());
+        bak("the same, read only after 20 s: not owed any more, and taken back if it comes up after all", borclu && okununca && geriAlindi());
         temiz();
         // Windows says that it shows it, and it is not there yet
         auto bekle = [&](auto ne) {

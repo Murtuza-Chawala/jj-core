@@ -1439,6 +1439,7 @@ def surely_disturb(wanted):
 def holds_nothing_back(p):
     """nothing of an earlier trial is in the way of a notice. The program itself waits until its room has gone (waits_until_it_is_seen); one of the trial does not"""
     first = windows_state()
+    step(p, 'no curtain of a room is there', lambda: not user.FindWindowW('JJSahne', None), 10)  # it goes 0.9 s after its room, and Windows ends every notice under it
     step(p, 'Windows holds no notice back', lambda: windows_state() in (5, 6), 20)
     print(f'    Windows said {first} at first, now {windows_state()} (2, 3: something fills the screen, 5: nothing is held back, 6: the first hour of a new user; Server 2022 shows notices then too)', flush=True)
     time.sleep(2)
@@ -1874,61 +1875,6 @@ def as_the_notice_comes(p, node, mine, sender, moments=(0.15, 0.3, 0.6, 0, 0, 0)
         raise Red
 
 
-def taken_back_unshown(p, node, mine, sender, times=3):
-    """a notice waits behind one of another program, is not wanted any more, and the next one is given. The program takes it back first, before Windows has shown it. On Server 2022 one that was taken back
-    that early stayed beside the menu (3 of 3 on 26.12.2026). Counted here: how often that was so, and whether anything stays"""
-    if NOT_TRIED:  # this Windows shows none
-        return
-    mail, tried, stayed = {'tr': 'Yeni mail var.', 'en': 'There is new mail.'}[language], 0, 0
-    shown = r'Windows (?:dedi|said) 0'
-
-    def menu(p):
-        h = body(p)
-        for _ in range(3):
-            t = time.time()
-            clock, *how = right_click(p, h, t + 0.3)
-            if menu_beside(p, clock, *how)[0] is not None:
-                return True
-        return False
-    for n in range(times):
-        step(p, 'no notice is on the screen', lambda: not notices_there(), 40)
-        own = subprocess.Popen(['powershell', '-NoProfile', '-Command', OWN.replace('SECONDS', '60')], creationflags=NO_WINDOW)
-        try:
-            step(p, 'a notice of another program stands there', lambda: notices_on_the_screen('A notice of the trial itself', []), 24)
-            begun, before = len(written()), unread_said()
-            from_outside(sender, node, mine, f'waits {n}')
-            step(p, 'a message has come', lambda: unread_said() > before, 90)
-            opened_ = menu(p)
-            esc_held()
-            gone(p, c.MENU)
-            before = unread_said()
-            jjnet(record={'parola': PASSWORD, 'kalan': ['mail-send', mine, f'waits {n}', 'x'], 'sec': {'keystore': str(sender), 'node': f'http://127.0.0.1:{node.port}'}})
-            step(p, 'a mail has come', lambda: unread_said() > before, 90)
-            wait(lambda: re.search('hic gosterilmeden|before it was ever shown', written()[begun:]), 8)
-        finally:
-            own.kill()
-        early = re.search('hic gosterilmeden|before it was ever shown', written()[begun:])
-        counts = opened_ and early and not re.search(shown, written()[begun:][:early.start()])
-        came = bool(wait(lambda: notices_on_the_screen(mail, []), 40))
-        opened_ = menu(p)
-        clear = wait(lambda: not notices_there(), 5)  # the menu is open: none stands beside it
-        print(f'    round {n + 1}: {"counts" if counts else "does not count"}; the mail was {"" if came else "NOT "}seen; Windows said {len(re.findall(shown, written()[begun:]))} times that it shows one; '
-              f'the menu {"has none" if clear else "HAS ONE"} beside it; the program wrote: {" / ".join(written()[begun:].splitlines())}', flush=True)
-        if counts and opened_:
-            tried += 1
-            stayed += not clear
-        if not c.said(clear, 'no notice stays beside the menu after that'):
-            shot()
-        esc_held()
-        gone(p, c.MENU)
-        clear_the_screen()
-        for room_ in (1, 2):
-            o = room(p, room_)
-            read_box(p, o)
-            leave(p, o)
-    print(f'TAKEN BACK BEFORE IT WAS SHOWN, and the next one given: {tried} of {times} rounds, a notice stayed in {stayed}', flush=True)
-
-
 WINDOW = """import tkinter as t
 r = t.Tk(); r.title('a window of this trial'); r.configure(bg='black'); SHAPE; r.mainloop()"""
 SHAPES = dict(film="r.attributes('-fullscreen', True); r.attributes('-topmost', True)", small="r.geometry('240x90+20+20')", pinned="r.title('a window above the others'); r.geometry('240x90+20+200'); r.attributes('-topmost', True)")
@@ -2074,14 +2020,38 @@ def on_the_desktop(p, times=3):
           f'on the desktop {len(ms)} of {times} rounds counted, and it was there for {ms} ms', flush=True)
 
 
+def put_away(p):
+    """every window of another program goes into the taskbar"""
+    def one(h, _):
+        pid, name, cloaked = w.DWORD(), ctypes.create_unicode_buffer(80), w.DWORD()
+        user.GetWindowThreadProcessId(h, ctypes.byref(pid))
+        user.GetClassNameW(h, name, 80)
+        ctypes.windll.dwmapi.DwmGetWindowAttribute(w.HWND(h), 14, ctypes.byref(cloaked), 4)  # DWMWA_CLOAKED: there, but not on the screen
+        if (user.IsWindowVisible(h) and not user.IsIconic(h) and not cloaked.value and pid.value != p.pid and text(h)
+                and name.value not in ('Progman', 'WorkerW', 'Shell_TrayWnd', 'Windows.UI.Core.CoreWindow')):
+            print(f'    out of the way: {whose(h)}', flush=True)
+            user.ShowWindowAsync(h, 6)  # SW_MINIMIZE
+        return True
+    user.EnumWindows(EACH(one), 0)
+    time.sleep(1)
+
+
 def back_in_sight(p, o):
-    for _ in range(3):
+    """what is in front of the room goes into the taskbar, one after the other: Alt+Tab can go to and fro between two others and never reach the room"""
+    for _ in range(4):
         if user.IsIconic(o):
             user.ShowWindowAsync(o, 9)
             time.sleep(1)
-        if user.GetForegroundWindow() == o:
+        f, pid, name = user.GetForegroundWindow(), w.DWORD(), ctypes.create_unicode_buffer(80)
+        if f == o:
             break
-        alt_tab()
+        user.GetWindowThreadProcessId(f, ctypes.byref(pid))
+        user.GetClassNameW(f, name, 80)
+        if f and pid.value != p.pid and name.value not in ('Progman', 'WorkerW', 'Shell_TrayWnd'):
+            print(f'    out of the way: {whose(f)}', flush=True)
+            user.ShowWindowAsync(f, 6)  # SW_MINIMIZE: Windows gives the next one the keyboard
+        else:
+            alt_tab()
         time.sleep(1)
     return c.until(p, lambda: user.GetForegroundWindow() == o and not user.IsIconic(o), 5)
 
@@ -2179,7 +2149,9 @@ def waits_until_it_is_seen(p, node, mine, sender):
             back_in_sight(p, o)
             leave(p, o)
         read()
-        # that room is behind a window of another program that stays above all others
+        # that room is behind a window of another program that stays above all others. The runner's own windows go into the taskbar: once that one is closed the room has to be next, and not a plain
+        # window of another program, beside which the program rightly gives its notice
+        put_away(p)
         h = window_of('pinned')
         o = room(p, 0)
         for _ in range(3):
@@ -3248,7 +3220,7 @@ def rooms(node, words, keystore, mine, other, sender, watched):
                                ('a notice of Windows', notice, node, mine, sender), ('the icon itself', the_icon),
                                ('the menu beside a notice', beside_a_notice, node, mine, sender, c.MENU), ('the menu beside a notice that stands there for 2 s', beside_a_notice, node, mine, sender, c.MENU, 2),
                                ('the window of the icon beside a notice', beside_a_notice, node, mine, sender, 'JJTepsi'), ('a message while the window of the icon is open', while_it_is_open, node, mine, sender),
-                               ('the menu as the notice comes', as_the_notice_comes, node, mine, sender), ('one is taken back before it was shown', taken_back_unshown, node, mine, sender),
+                               ('the menu as the notice comes', as_the_notice_comes, node, mine, sender),
                                (FIRST, beside_a_notice, node, mine, sender, c.MENU),
                                ('the menu beside three notices', how_often, node, mine, sender),
                                ('the menu while a notice has the keyboard', keyboard_with_a_notice), ('a click beside that menu', keyboard_with_a_notice, True),

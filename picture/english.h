@@ -1317,7 +1317,6 @@ static const struct { const char *tr, *en; } DIL_DAR[] = {
   { "bildirim: Windows dedi %d, %d ms sonra", "notice: Windows said %d, after %d ms" },
   { "bildirim: %d renginin simgesi yapilamadi (hata %lu)", "notice: the icon in colour %d could not be made (error %lu)" },
   { "bildirim: Windows gosterdigini soylemedi, beklenmiyor", "notice: Windows did not say that it shows it, no longer waited for" },
-  { "bildirim hic gosterilmeden geri alindi, sonraki veriliyor", "notice taken back before it was ever shown, the next one is given" },
   { "bildirim ekranda kaldi: simge kaldirildi ve yeniden kondu, kabul %d", "notice still on the screen: tray icon taken away and added again, accepted %d" },
   { "bildirim: simge yenilendikten sonra ekranda %d", "notice: on the screen after the icon was added again %d" },
   { "deneme yapisi bu ekranda acilmaz", "a check build does not open on this screen" },
