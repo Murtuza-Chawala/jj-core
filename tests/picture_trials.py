@@ -1986,6 +1986,7 @@ def on_the_desktop(p, times=3):
     def stood():
         """how many ms one of the trial's own is on the screen, 0: never seen. It takes itself back after 10 s"""
         step(p, 'no notice is on the screen', lambda: not notices_there(), 40)
+        time.sleep(12)  # Server 2025 ends one at once that follows within about 8 s of one that was taken back: that would be taken for the curtain's doing
         own = subprocess.Popen(['powershell', '-NoProfile', '-Command', OWN.replace('SECONDS', '10')], creationflags=NO_WINDOW)
         first = last = None
         while own.poll() is None:
