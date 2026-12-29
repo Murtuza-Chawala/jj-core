@@ -7,7 +7,7 @@ The settings of a node are options and files, not variables: see the header of [
 
 | Variable | Read in | What it does |
 |---|---|---|
-| `JJ_DATA` | `src/setup.rs`, `src/supervisor.rs`, `src/wallet_cli.rs` | The JJ folder, instead of `JJ` in the home folder: the keystore, `bekci.json`, and the place of the folder that the setup proposes. `jjnet node` does not read it; it uses `--data`. The desktop program does not read it either. |
+| `JJ_DATA` | `src/setup.rs`, `src/supervisor.rs`, `src/wallet_cli.rs` | The JJ folder, instead of `JJ` in the home folder: the keystore, `bekci.json`, and the place of the folder that the setup proposes. `jjnet node` does not read it; it uses `--data`. The desktop program keeps its keystores and settings in `JJ` in the home folder even if `JJ_DATA` is set; only the setup that it opens, and its search for node folders after a double-click when it knows no node yet, use `JJ_DATA`. |
 | `JJ_INPUT` | `src/bin/jjnet.rs`, `src/wallet_cli.rs` | `json`: command, options and password come as one JSON record on the standard input, not on the command line. For programs that call the wallet. |
 | `USERPROFILE`, then `HOME` | `src/setup.rs`, `src/supervisor.rs`, `src/wallet_cli.rs` | The home folder, if `JJ_DATA` is not set. |
 | `LOCALAPPDATA` | `src/own_folders.rs` | Windows: the list of the user's own node folders is in `JJ\folders.json` there. |
