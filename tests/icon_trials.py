@@ -3,7 +3,7 @@
 What it proves, with the finished file and the mouse:
 - "Smaller" and "Larger" change the picture by the same step, down to the smallest size and up to more than its own, and its middle stays where it is; the size is kept;
 - the picture is dragged with the mouse, its place is kept, and a new start finds it there with its size. "Fit to the wallpaper" puts both back;
-- "Always on top" does so, is kept, and is taken back; and each window of the program lies above the picture then: the mouse meets each of its buttons, and Esc closes it;
+- "Always on top" does so, is kept, and is taken back; and each window of the program lies above the picture then: the mouse meets each of its buttons, and Esc closes it (not tried with a room);
 - "Open the log" and "Open the node's log" open the file in Notepad, and what stands there is what the program wrote;
 - "Network status" says the block of the node, and the version of the program as `jjnet --version` does; without a node it says that none can be reached.
 Until 29.12.2026 the picture came to lie over the program's own windows then: every line of the icon and of the menu but "Close" and "Start with Windows" puts it on top again, and so does a menu that
