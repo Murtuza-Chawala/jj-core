@@ -135,6 +135,9 @@ static void sun(const RECT* k) {
   ilk = false;
   bozuk = !oldu;
 }
+static DWORD anaBicim() { // above all others from the moment it is made, if that is chosen: to a program behind others (started with Windows) Server 2022 seems to refuse it later, and SetWindowPos says yes all the same
+  return WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | (ustte ? WS_EX_TOPMOST : 0);
+}
 static HWND enAltPencere() { // of the program's own windows that stay above all others the lowest; none: nullptr
   HWND en = nullptr;
   EnumThreadWindows(
