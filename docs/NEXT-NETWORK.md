@@ -59,6 +59,11 @@ Nodes give an envelope to anyone who asks for its tag, so anyone can keep it and
 An envelope is also bound to the keys of its recipient, to the network and to the day, so nobody can address it anew. How exactly the secrets are joined is not decided yet; a
 published standard comes first, if one is finished by then.
 
+**Where the layout comes from.** One long-lived strand (a secret that goes into the key) and two that belong to a period and die with it, one of them ML-KEM: this is the
+layout of [Sarmal](https://github.com/jakalijey/sarmal), an experimental envelope cipher by the same author, published so that it can be broken. JJ takes only the layout, in
+standard parts (X25519, ML-KEM-768, HKDF, AES-GCM), and none of Sarmal's experimental parts (its three rooms, its RandomX machine). Nobody except its authors has attacked
+Sarmal, and it is not used in JJ.
+
 **What it costs.** A short message grows from 464 to about 5,100 bytes, for the second key agreement and the second signature in it. The public record of a mailbox grows from
 about 470 to about 7,000 bytes, most of it for the signatures and their keys (all calculated, not measured). And a wallet that is restored from the 24 words opens no older mail,
 also none that still waits on the nodes. The wallet keeps the mail that it opened or sent in an encrypted file, and that file needs a copy of its own.
