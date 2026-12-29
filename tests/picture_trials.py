@@ -2005,13 +2005,21 @@ def out_of_sight(p, o, way):
 
 
 def back_in_sight(p, o):
-    for _ in range(3):
+    """what is in front of the room goes into the taskbar, one after the other: Alt+Tab can go to and fro between two others and never reach the room"""
+    for _ in range(4):
         if user.IsIconic(o):
             user.ShowWindowAsync(o, 9)
             time.sleep(1)
-        if user.GetForegroundWindow() == o:
+        f, pid, name = user.GetForegroundWindow(), w.DWORD(), ctypes.create_unicode_buffer(80)
+        if f == o:
             break
-        alt_tab()
+        user.GetWindowThreadProcessId(f, ctypes.byref(pid))
+        user.GetClassNameW(f, name, 80)
+        if f and pid.value != p.pid and name.value not in ('Progman', 'WorkerW', 'Shell_TrayWnd'):
+            print(f'    out of the way: {whose(f)}', flush=True)
+            user.ShowWindowAsync(f, 6)  # SW_MINIMIZE: Windows gives the next one the keyboard
+        else:
+            alt_tab()
         time.sleep(1)
     return c.until(p, lambda: user.GetForegroundWindow() == o and not user.IsIconic(o), 5)
 
