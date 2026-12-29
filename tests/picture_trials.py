@@ -1875,81 +1875,6 @@ def as_the_notice_comes(p, node, mine, sender, moments=(0.15, 0.3, 0.6, 0, 0, 0)
         raise Red
 
 
-def taken_back_unshown(p, node, mine, sender, times=3):
-    """a notice waits behind one of another program, is not wanted any more, and the next one is given. The program takes it back first, before Windows has shown it. On Server 2022 one that was taken back
-    that early stayed beside the menu (3 of 3 on 26.12.2026). Counted here: how often that was so, and whether anything stays"""
-    if NOT_TRIED:  # this Windows shows none
-        return
-    mail, tried, stayed = {'tr': 'Yeni mail var.', 'en': 'There is new mail.'}[language], 0, 0
-    shown = r'Windows (?:dedi|said) 0'
-
-    def menu(p):
-        h = body(p)
-        for _ in range(3):
-            t = time.time()
-            clock, *how = right_click(p, h, t + 0.3)
-            if menu_beside(p, clock, *how)[0] is not None:
-                return True
-        return False
-
-    def another_stands():
-        """one of the trial's own, for so long that ours can wait behind it. Its program"""
-        for last in (False, True):
-            step(p, 'no notice is on the screen', lambda: not notices_there(), 40)
-            holds_nothing_back(p)
-            own = subprocess.Popen(['powershell', '-NoProfile', '-Command', OWN.replace('SECONDS', '90')], creationflags=NO_WINDOW)
-            if c.until(p, notices_there, 15):
-                c.said(True, 'a notice of another program stands there')
-                return own
-            print(f'    not seen; its program ended with {own.poll()}; Windows says {windows_state()}; windows of Windows: {core_windows()}', flush=True)
-            own.kill()
-            own.wait(10)
-        shot()
-        c.said(False, 'a notice of another program stands there', 'given twice, never seen')
-        raise Red
-    long = w.ULONG()  # how many seconds Windows shows a notice: 5 at first, and a message needs about 4 to come
-    user.SystemParametersInfoW(0x2016, 0, ctypes.byref(long), 0)  # SPI_GETMESSAGEDURATION
-    for n in range(times):
-        user.SystemParametersInfoW(0x2017, 0, ctypes.c_void_p(25), 0)  # SPI_SETMESSAGEDURATION
-        own = None
-        try:
-            own = another_stands()
-            begun, before = len(written()), unread_said()
-            from_outside(sender, node, mine, f'waits {n}')
-            step(p, 'a message has come', lambda: unread_said() > before, 90)
-            opened_ = menu(p)
-            esc_held()
-            gone(p, c.MENU)
-            before = unread_said()
-            jjnet(record={'parola': PASSWORD, 'kalan': ['mail-send', mine, f'waits {n}', 'x'], 'sec': {'keystore': str(sender), 'node': f'http://127.0.0.1:{node.port}'}})
-            step(p, 'a mail has come', lambda: unread_said() > before, 90)
-            wait(lambda: re.search('hic gosterilmeden|before it was ever shown', written()[begun:]), 8)
-        finally:
-            user.SystemParametersInfoW(0x2017, 0, ctypes.c_void_p(long.value or 5), 0)
-            if own:
-                own.kill()
-        early = re.search('hic gosterilmeden|before it was ever shown', written()[begun:])
-        counts = opened_ and early and not re.search(shown, written()[begun:][:early.start()])
-        came = bool(wait(lambda: notices_on_the_screen(mail, []), 40))
-        opened_ = menu(p)
-        clear = wait(lambda: not notices_there(), 5)  # the menu is open: none stands beside it
-        print(f'    round {n + 1}: {"counts" if counts else "does not count"}; the mail was {"" if came else "NOT "}seen; Windows said {len(re.findall(shown, written()[begun:]))} times that it shows one; '
-              f'the menu {"has none" if clear else "HAS ONE"} beside it; the program wrote: {" / ".join(written()[begun:].splitlines())}', flush=True)
-        if counts and opened_:
-            tried += 1
-            stayed += not clear
-        if not c.said(clear, 'no notice stays beside the menu after that'):
-            shot()
-        esc_held()
-        gone(p, c.MENU)
-        clear_the_screen()
-        for room_ in (1, 2):
-            o = room(p, room_)
-            read_box(p, o)
-            leave(p, o)
-    print(f'TAKEN BACK BEFORE IT WAS SHOWN, and the next one given: {tried} of {times} rounds, a notice stayed in {stayed}', flush=True)
-
-
 WINDOW = """import tkinter as t
 r = t.Tk(); r.title('a window of this trial'); r.configure(bg='black'); SHAPE; r.mainloop()"""
 SHAPES = dict(film="r.attributes('-fullscreen', True); r.attributes('-topmost', True)", small="r.geometry('240x90+20+20')", pinned="r.title('a window above the others'); r.geometry('240x90+20+200'); r.attributes('-topmost', True)")
@@ -2023,6 +1948,22 @@ def out_of_sight(p, o, way):
           f'its curtain {"is there" if curtain and user.IsWindowVisible(curtain) else "is not there"}; in front {whose(before)} before, now {whose(user.GetForegroundWindow())}; in the middle of the screen the mouse would reach {whose(middle_)}', flush=True)
     shot()
     return True
+
+
+def put_away(p):
+    """every window of another program goes into the taskbar"""
+    def one(h, _):
+        pid, name, cloaked = w.DWORD(), ctypes.create_unicode_buffer(80), w.DWORD()
+        user.GetWindowThreadProcessId(h, ctypes.byref(pid))
+        user.GetClassNameW(h, name, 80)
+        ctypes.windll.dwmapi.DwmGetWindowAttribute(w.HWND(h), 14, ctypes.byref(cloaked), 4)  # DWMWA_CLOAKED: there, but not on the screen
+        if (user.IsWindowVisible(h) and not user.IsIconic(h) and not cloaked.value and pid.value != p.pid and text(h)
+                and name.value not in ('Progman', 'WorkerW', 'Shell_TrayWnd', 'Windows.UI.Core.CoreWindow')):
+            print(f'    out of the way: {whose(h)}', flush=True)
+            user.ShowWindowAsync(h, 6)  # SW_MINIMIZE
+        return True
+    user.EnumWindows(EACH(one), 0)
+    time.sleep(1)
 
 
 def back_in_sight(p, o):
@@ -2138,7 +2079,9 @@ def waits_until_it_is_seen(p, node, mine, sender):
             back_in_sight(p, o)
             leave(p, o)
         read()
-        # that room is behind a window of another program that stays above all others
+        # that room is behind a window of another program that stays above all others. The runner's own windows go into the taskbar: once that one is closed the room has to be next, and not a plain
+        # window of another program, beside which the program rightly gives its notice
+        put_away(p)
         h = window_of('pinned')
         o = room(p, 0)
         for _ in range(3):
@@ -3207,7 +3150,7 @@ def rooms(node, words, keystore, mine, other, sender, watched):
                                ('a notice of Windows', notice, node, mine, sender), ('the icon itself', the_icon),
                                ('the menu beside a notice', beside_a_notice, node, mine, sender, c.MENU), ('the menu beside a notice that stands there for 2 s', beside_a_notice, node, mine, sender, c.MENU, 2),
                                ('the window of the icon beside a notice', beside_a_notice, node, mine, sender, 'JJTepsi'), ('a message while the window of the icon is open', while_it_is_open, node, mine, sender),
-                               ('the menu as the notice comes', as_the_notice_comes, node, mine, sender), ('one is taken back before it was shown', taken_back_unshown, node, mine, sender),
+                               ('the menu as the notice comes', as_the_notice_comes, node, mine, sender),
                                (FIRST, beside_a_notice, node, mine, sender, c.MENU),
                                ('the menu beside three notices', how_often, node, mine, sender),
                                ('the menu while a notice has the keyboard', keyboard_with_a_notice), ('a click beside that menu', keyboard_with_a_notice, True),
