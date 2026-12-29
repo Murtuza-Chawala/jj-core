@@ -4046,19 +4046,19 @@ static int kendiniDene(const std::wstring& yol) {
             while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
           return ne();
         };
-        denemeEkran = false;
+        denemeBurada = false;
         haberVer(3, L"x", L"y");
         haberVer(2, L"x", L"next");
         goster();
         ac();
         haberCekBak(haberGosterAn + 900);
         const bool dahaYok = !haberVar && haberGec && !geriAlindi();
-        denemeEkran = true;
+        denemeBurada = true;
         const bool gelince = bekle(geriAlindi) && !haberGec;
         kapat_();
         bak("Windows says it before the notice is there: taken back when it is", dahaYok && gelince);
         temiz();
-        denemeEkran = false;
+        denemeBurada = false;
         denemeVar = true; // of another program
         haberVer(3, L"x", L"y", HB_SONUC);
         goster();
@@ -4070,11 +4070,11 @@ static int kendiniDene(const std::wstring& yol) {
         const bool baskasiGitti = haberGec && !geriAlindi();
         denemeVar = true; // ours
         haberCekBak(haberGosterAn + 500);
-        denemeEkran = true;
+        denemeBurada = true;
         bak("another one stood there as it was given: that one is not taken for it", baskasiVar && baskasiGitti && geriAlindi());
         temiz();
         denemeVar = false;
-        denemeEkran = false;
+        denemeBurada = false;
         haberVer(3, L"x", L"y", HB_SONUC);
         haberVer(2, L"x", L"next");
         goster();
@@ -4083,7 +4083,7 @@ static int kendiniDene(const std::wstring& yol) {
         const ULONGLONG an = GetTickCount64();
         const bool sonraki = bekle([] { return haberVar; });
         const ULONGLONG gecti = GetTickCount64() - an;
-        denemeEkran = true;
+        denemeBurada = true;
         bak("it never comes: after a second, and then the next one is given", sirada && sonraki && hedef() == 2 && gecti >= 700 && gecti < 4000);
         temiz();
         haberVer(3, L"x", L"y");
@@ -6021,6 +6021,25 @@ static int kendiniDene(const std::wstring& yol) {
         kaldi &= odaDurumYazi == L"done one\n" + odaSozu(turkceCikti("balance", l1 + "\r\n", 0), 0) && odaSatirlar.size() == 1;
       }
       bak("a payment that waits: said by the balance after a sending: it stays below the result", kaldi);
+      { // both on one result: the list of the names says it, and has the name that the result calls not shown yet
+        ac(3);
+        const IsimSayfa sayfa0 = isimSayfa;
+        const std::string l1 = "DID NOT GO: the payment of 5,00 JJ to " + kendi + ", signed 28.12.2026 09:01. Block 812 has another transaction of this account with its number, so it cannot go any more. x";
+        if (FILE* d = _wfopen(denemeCuzdan.c_str(), L"wb")) {
+          fprintf(d, "@echo %s\r\n@echo abcde.jj  (account 0)  365 days left\r\n", l1.c_str());
+          fclose(d);
+        }
+        isimSayfa = {};
+        isimSayfa.hal = 2;
+        isimSayfa.ad = "abcde";
+        isimSayfa.soz = L"not shown yet";
+        isimSayfa.acik = {"not shown yet", "the list has it", {"abcde", "", false, 5}, simdikiKasa()};
+        odaDurumYazi.clear();
+        odaSonuc("name-renew", "not shown yet", 0, simdikiKasa());
+        bak("what did not go stands below the result of a name, and the result says what the list has", odaDurumYazi == L"the list has it\n" + odaSozu(turkceCikti("balance", l1 + "\r\n", 0), 0) && isimSayfa.soz == L"the list has it" && isimSayfa.acik.yeni.empty());
+        isimSayfa = sayfa0;
+        ac(0);
+      }
       DeleteFileW(denemeCuzdan.c_str());
       denemeCuzdan = once;
       odaDurumYazi.clear();
