@@ -5618,6 +5618,30 @@ static int kendiniDene(const std::wstring& yol) {
       hedefOl = h0;
       gorusEkran = ekran;
     }
+    { // "Hep üstte" and the program's own windows: the picture stays below them, whatever puts it in its place
+      ana = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", L"", WS_POPUP, denemeKay, 0, 16, 16, nullptr, nullptr, ornek, nullptr);
+      ShowWindow(ana, SW_SHOWNOACTIVATE);
+      ustte = true;
+      menuYap(0, POINT{});
+      bak("on top: with no window of the program it is above others", enUstte(ana));
+      durumPenceresiAc();
+      menuYap(0, POINT{}); // a menu that is closed without a choice
+      const bool bir = durumPencere && enUstte(ana) && ustunde(durumPencere, ana);
+      tepsiPenceresiAc(POINT{}, false);
+      menuYap(0, POINT{});
+      bak("on top: below the window of the network and that of the icon, and still above others", bir && tepsiPencere && enUstte(ana) && ustunde(durumPencere, ana) && ustunde(tepsiPencere, ana));
+      SetWindowPos(ana, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); // as Windows does when it gets the keyboard for a menu
+      const bool kalkti = ustunde(ana, durumPencere);
+      yerineOtur();
+      bak("on top: lifted by Windows, it goes below them again", kalkti && enUstte(ana) && ustunde(durumPencere, ana) && ustunde(tepsiPencere, ana));
+      ustte = false;
+      yerineOtur();
+      bak("not on top: it is below other windows again", !enUstte(ana));
+      if (tepsiPencere) DestroyWindow(tepsiPencere);
+      if (durumPencere) DestroyWindow(durumPencere);
+      DestroyWindow(ana);
+      ana = nullptr;
+    }
   }
   { // the forms say what is so
     denemeKay = 30000;

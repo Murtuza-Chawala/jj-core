@@ -135,8 +135,27 @@ static void sun(const RECT* k) {
   ilk = false;
   bozuk = !oldu;
 }
-static void yerineOtur() { // on the desktop, below other windows; on top if "hep üstte" is chosen
+static HWND enAltPencere() { // of the program's own windows that stay above all others the lowest; none: nullptr
+  HWND en = nullptr;
+  EnumThreadWindows(
+      GetCurrentThreadId(),
+      [](HWND h, LPARAM l) -> BOOL {
+        wchar_t sinif[16] = L"";
+        if (h == ana || h == perde || !IsWindowVisible(h) || !(GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_TOPMOST) || !GetClassNameW(h, sinif, 16) || wcsncmp(sinif, L"JJ", 2)) return TRUE;
+        HWND& en = *(HWND*)l;
+        for (HWND a = en ? GetWindow(en, GW_HWNDNEXT) : h; a; a = GetWindow(a, GW_HWNDNEXT)) // the order in which they are named is not promised
+          if (a == h) {
+            en = h;
+            break;
+          }
+        return TRUE;
+      },
+      (LPARAM)&en);
+  return en;
+}
+static void yerineOtur() { // on the desktop, below other windows; on top if "hep üstte" is chosen, but below the program's own: a picture above them hides their buttons
   SetWindowPos(ana, ustte ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+  if (const HWND en = ustte ? enAltPencere() : nullptr) SetWindowPos(ana, en, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
   if (!ustte) SetWindowPos(ana, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
   if (perde && !resimGizli && IsWindowVisible(perde))
     SetWindowPos(perde, ana, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); // the curtain is always just below the picture
@@ -553,6 +572,7 @@ static void menuAc(bool simge) { // simge: opened at the icon next to the clock,
   const HMENU m = menuKur();
   acikBasla(nullptr, !simge);
   SetForegroundWindow(ana); // refused while a notice of Windows has the keyboard: the menu opens without it then (acikBak)
+  if (ustte) yerineOtur();  // that lifted it above the program's own windows
   int c = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, 0, ana, nullptr);
   acikBitti(nullptr);
   DestroyMenu(m);
