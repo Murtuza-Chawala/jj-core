@@ -3132,7 +3132,7 @@ static int kendiniDene(const std::wstring& yol) {
       kapandi(3000);
       const bool ikisi14 = haberYerler() == 1 << 4;
       tikla();
-      bak("one was read before Windows had shown it, and another was given: a click in the list of Windows does not guess", gidecek14 && ikisi14 && tepsiPencere && !ozPencere && haberVar);
+      bak("one was read before Windows had shown it, and another was given: a click in the list of Windows does not guess", gidecek14 && ikisi14 && tepsiPencere && !ozPencere && haberYerler() == 1 << 4);
       kapa();
       temiz();
       haberVer(2, L"JJ", L"mail", HB_MAIL);
