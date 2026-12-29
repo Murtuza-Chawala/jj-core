@@ -232,7 +232,7 @@ def beside_the_picture(p, h, name, what, esc=True):
         t.key(0x1B)
         shut = bool(c.until(p, lambda: name not in c.windows(p.pid), 5))
         print(f'TABLE {what}: Esc {"closes" if shut else "does NOT close"} it', flush=True)
-        c.said(shut, f'{what}: Esc closes it', f'{list(c.windows(p.pid))}')
+        c.said(shut, f'{what}: Esc closes it', f'{list(c.windows(p.pid))}; the keyboard is with {t.whose(user.GetForegroundWindow())}')
         if not shut:  # what comes after it finds a clean screen
             user.PostMessageW(h, 0x10, 0, 0)  # WM_CLOSE: as from the taskbar
         t.gone(p, name)

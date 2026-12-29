@@ -672,7 +672,6 @@ static void haberAc(const Haber& h) {
   }
   if (masa) {
     if (!denemeKay) SetForegroundWindow(ana); // while the click counts
-    if (ustte) yerineOtur();                  // that lifted it above the program's own windows
     takasAc();
     return;
   }

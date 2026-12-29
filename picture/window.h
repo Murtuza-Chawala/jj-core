@@ -561,6 +561,9 @@ static HMENU menuKur() {
   menuEkle(m, MF_STRING, 9, D(L"Kapat"));
   return m;
 }
+static bool klavyeGeriMi(HWND once, HWND simdi) { // a window of the program had the keyboard before the menu, and the picture, which does nothing with it, has it now
+  return once && once != ana && simdi == ana && GetWindowThreadProcessId(once, nullptr) == GetCurrentThreadId() && IsWindowVisible(once) && IsWindowEnabled(once);
+}
 static void menuAc(bool simge) { // simge: opened at the icon next to the clock, otherwise on the picture
   kayit("menu acildi: %s", simge ? D("simgede") : D("resimde")); // first of all: a click that brings no menu and not this line has not reached the program
   POINT p{merkezX, merkezY};
@@ -571,13 +574,14 @@ static void menuAc(bool simge) { // simge: opened at the icon next to the clock,
   const Sayan secim(secimSuruyor); // while it stands open too
   const HMENU m = menuKur();
   acikBasla(nullptr, !simge);
+  const HWND once = GetForegroundWindow(); // the picture takes the keyboard for the menu
   SetForegroundWindow(ana); // refused while a notice of Windows has the keyboard: the menu opens without it then (acikBak)
-  if (ustte) yerineOtur();  // that lifted it above the program's own windows
   int c = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, 0, ana, nullptr);
   acikBitti(nullptr);
   DestroyMenu(m);
   if (simge) p = POINT{merkezX, merkezY}; // the mouse is beside the clock: the picture grows where it stands and does not wander towards that corner
   menuYap(c, p);
+  if (klavyeGeriMi(once, GetForegroundWindow())) SetForegroundWindow(once); // the menu has opened nothing: Esc closes that window again, as before the menu
 }
 static bool isBaslatir(int c) { return c == 6 || c == 8 || c == 10 || c >= 20; } // the rows that open a window with work of its own (8 asks jjnet for its version; 10 a box if Windows refuses, and with a box every window takes presses): not while a job is waited for
 static void menuYap(int c, POINT p) { // the right-click menu and the window of the icon do the same things
@@ -797,12 +801,14 @@ static LRESULT CALLBACK anaIslem(HWND h, UINT m, WPARAM w, LPARAM l) { // grab a
       gorusKirli = true;
     }
     return 0;
-  case WM_WINDOWPOSCHANGING:
-    if (!ustte) {
-      WINDOWPOS* p = (WINDOWPOS*)l;
-      if (!(p->flags & SWP_NOZORDER)) p->hwndInsertAfter = HWND_BOTTOM;
-    }
+  case WM_WINDOWPOSCHANGING: {
+    WINDOWPOS* p = (WINDOWPOS*)l;
+    if (p->flags & SWP_NOZORDER) return 0;
+    if (!ustte) p->hwndInsertAfter = HWND_BOTTOM;
+    else if (p->hwndInsertAfter == HWND_TOP) // Windows lifts it when it gets the keyboard: not above the program's own windows
+      if (const HWND en = enAltPencere()) p->hwndInsertAfter = en;
     return 0;
+  }
   case WM_DESTROY:
     haberKapan();
     kalanSoyle();

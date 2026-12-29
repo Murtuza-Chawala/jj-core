@@ -5634,6 +5634,15 @@ static int kendiniDene(const std::wstring& yol) {
       const bool kalkti = ustunde(ana, durumPencere);
       yerineOtur();
       bak("on top: lifted by Windows, it goes below them again", kalkti && enUstte(ana) && ustunde(durumPencere, ana) && ustunde(tepsiPencere, ana));
+      auto yer = [](UINT bayrak) { // where the picture lets Windows put it
+        WINDOWPOS y{ana, HWND_TOP, 0, 0, 0, 0, bayrak};
+        anaIslem(ana, WM_WINDOWPOSCHANGING, 0, (LPARAM)&y);
+        return y.hwndInsertAfter;
+      };
+      bak("on top: Windows cannot lift it above them, and what leaves the order alone stays as it is", yer(SWP_NOMOVE | SWP_NOSIZE) == durumPencere && yer(SWP_NOZORDER) == HWND_TOP);
+      bak("a menu that opened nothing: the keyboard goes back to the window of the program that had it", klavyeGeriMi(durumPencere, ana));
+      bak("but not if another window has it now, if the picture had it, or if it was another program's",
+          !klavyeGeriMi(durumPencere, tepsiPencere) && !klavyeGeriMi(ana, ana) && !klavyeGeriMi(GetShellWindow(), ana) && !klavyeGeriMi(nullptr, ana));
       ustte = false;
       yerineOtur();
       bak("not on top: it is below other windows again", !enUstte(ana));
