@@ -100,6 +100,7 @@ int WINAPI wWinMain(HINSTANCE h, HINSTANCE, PWSTR, int) {
   int kapi = 0;
 #endif
 #endif
+  if (const int k = panoIsi(); k >= 0) return k;
   anaIs = GetCurrentThreadId();
   ornek = h;
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);

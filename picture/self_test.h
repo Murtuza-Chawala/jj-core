@@ -6865,6 +6865,40 @@ static int kendiniDene(const std::wstring& yol) {
         const bool once = durur();
         odaListeSil();
         bak("messages: a short text does not stay behind in the memory of the list", once && odaSatirlar.capacity() && !durur());
+        { // a click copies a message. On a window station of its own: it has a clipboard of its own, and that of whoever uses this computer is not touched
+          std::string nerede = "it was not tried";
+          bool gorur = false, konur = false, ayni = true;
+          std::thread([&] {
+            const HWINSTA eski = GetProcessWindowStation(), yeni_ = CreateWindowStationW(nullptr, 0, WINSTA_ALL_ACCESS, nullptr);
+            if (!yeni_ || !SetProcessWindowStation(yeni_)) return;
+            const HDESK masa = CreateDesktopW(L"jj-trial", nullptr, nullptr, 0, GENERIC_ALL, nullptr);
+            if (masa && SetThreadDesktop(masa)) {
+              Iz izi;
+              {
+                const Silinen<std::wstring> y = izYazi(izi, 40);
+                gorur = !izBul(izi).empty();
+                izDerin([&] { konur = panoyaKoy(y); });
+              }
+              nerede = izBul(izi); // it stands on the clipboard now
+              for (const wchar_t* y : {L"jj1qqqq", L"a", L"\u4f60\u597d", L"\u011f\u0131\u015f \U0001F600\ntwo lines\r\nand \"three\" --setup ", L" "}) {
+                std::wstring o;
+                if (!panoyaKoy(y) || !OpenClipboard(nullptr)) {
+                  ayni = false;
+                  break;
+                }
+                if (const HANDLE b = GetClipboardData(CF_UNICODETEXT)) {
+                  o = (const wchar_t*)GlobalLock(b);
+                  GlobalUnlock(b);
+                }
+                CloseClipboard();
+                ayni &= o == y;
+              }
+            }
+            SetProcessWindowStation(eski);
+          }).join();
+          bak(("messages: one that was copied stands on the clipboard, and nowhere in the memory of the program" + (nerede.empty() ? "" : ": " + nerede)).c_str(), gorur && konur && nerede.empty());
+          bak("what is copied arrives as it is, letter by letter", konur && ayni);
+        }
         mesajSil();
         odaDurumYazi.clear();
       }

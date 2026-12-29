@@ -80,6 +80,8 @@ def wiped(p, read_, typed, what):
     in one, and gives the copy back as it is (picture/README.md); whether something else has overwritten it by then is chance, and from outside it cannot be told from a piece that the program holds.
     So a typed text is counted, and no more. A message that was read never stood in such a field: it is drawn. Should this trial ever read a mail, which does stand in one, that belongs to the typed ones.
     That the program itself holds nothing is asked for by picture/self_test.h, which can tell the two apart"""
+    # Of a piece of memory that is given back Windows itself writes over the first 16 bytes, but not always: a text is looked for from its ninth letter on, else a copy that stays would be seen by chance only
+    read_ = [x[8:] for x in read_]
     texts = [*read_, *typed]
     t.wait(lambda: not held(p, texts), 20)
     x = held(p, texts)

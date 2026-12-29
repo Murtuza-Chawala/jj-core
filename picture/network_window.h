@@ -38,17 +38,49 @@ static void durumCizim(Panel& P, Gdiplus::Graphics& g) {
     }
   }
 }
-static bool panoyaKoy(HWND h, const std::wstring& y) { // false: it does not stand there
-  HGLOBAL b = GlobalAlloc(GMEM_MOVEABLE, (y.size() + 1) * sizeof(wchar_t));
-  if (!b) return false;
-  memcpy(GlobalLock(b), y.c_str(), (y.size() + 1) * sizeof(wchar_t));
+// A text for the clipboard is put there by a process of its own, this same file. Windows keeps the piece of memory that a text was handed over in, in the process that did it, for as long as the text stands on
+// the clipboard, and then gives it back as it is: a message that was clicked would still be in the memory of the picture after the messages were closed. Nobody but Windows may write to it then
+static const wchar_t* panoSozu() { return L"--to-clipboard"; }
+static bool panoyaKoy(const std::wstring& y) { // false: it does not stand there
+  const DWORD boy = (DWORD)(y.size() * sizeof(wchar_t));
+  HANDLE oku = nullptr, yaz = nullptr;
+  if (y.empty() || !CreatePipe(&oku, &yaz, nullptr, boy + 4096)) return false; // as large as the text: writing does not wait for the other side
+  std::vector<std::wstring> k = resimKomutu();
+  k.push_back(panoSozu());
+  PROCESS_INFORMATION pi{};
+  const bool acildi = surecAc(k, false, oku, nullptr, nullptr, 0, pi);
+  CloseHandle(oku);
+  DWORD n = 0, kod = 1;
+  const bool verildi = acildi && WriteFile(yaz, y.data(), boy, &n, nullptr) && n == boy;
+  if (acildi && !verildi) TerminateProcess(pi.hProcess, 1); // half a text does not go there
+  CloseHandle(yaz);
+  if (!acildi) return false;
+  if (WaitForSingleObject(pi.hProcess, 5000) != WAIT_OBJECT_0) TerminateProcess(pi.hProcess, 1);
+  else GetExitCodeProcess(pi.hProcess, &kod);
+  CloseHandle(pi.hThread);
+  CloseHandle(pi.hProcess);
+  return verildi && !kod;
+}
+static int panoIsi() { // the other side: before anything of the picture begins. -1: this process is not here for that
+  int n = 0;
+  LPWSTR* const a = CommandLineToArgvW(GetCommandLineW(), &n);
+  const bool bu = a && n > 1 && !wcscmp(a[n - 1], panoSozu());
+  LocalFree(a);
+  if (!bu) return -1;
+  std::string s;
+  char t[4096];
+  DWORD k = 0;
+  while (ReadFile(GetStdHandle(STD_INPUT_HANDLE), t, sizeof t, &k, nullptr) && k) s.append(t, k);
+  const HWND h = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr); // without a window of its own nothing can be put there
+  const HGLOBAL b = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, s.size() + sizeof(wchar_t));
+  if (s.empty() || s.size() % sizeof(wchar_t) || !h || !b) return 1;
+  memcpy(GlobalLock(b), s.data(), s.size());
   GlobalUnlock(b);
   bool acik = false;
   for (int i = 0; i < 6 && !(acik = OpenClipboard(h)); i++) Sleep(20); // another program holds it for a moment
   const bool oldu = acik && EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, b);
-  if (!oldu) GlobalFree(b);
   if (acik) CloseClipboard();
-  return oldu;
+  return oldu ? 0 : 1; // and its memory goes with it
 }
 // The user has seen the summary of this folder and said yes: jjnet writes that down in its own list (src/own_folders.rs)
 // The yes is for the summary that was shown: jjnet refuses if the folder is another one by now. Called from where the yes was pressed, and nowhere else
@@ -336,7 +368,7 @@ static Yanit sorSor(HWND sahip, const std::wstring& yazi, const wchar_t* baslik,
         break;
       }
       onde = denemeKay || GetForegroundWindow() == sorPencere; // else the user is in another program by now
-      if (m.message == WM_KEYDOWN && m.wParam == 'C' && GetKeyState(VK_CONTROL) < 0 && GetAncestor(m.hwnd, GA_ROOT) == sorPencere) panoyaKoy(sorPencere, satirlar(sorYazi)); // a refusal names a command
+      if (m.message == WM_KEYDOWN && m.wParam == 'C' && GetKeyState(VK_CONTROL) < 0 && GetAncestor(m.hwnd, GA_ROOT) == sorPencere) panoyaKoy(satirlar(sorYazi)); // a refusal names a command
       else if (!odaTusu(m) && !sorTus(m) && !pencereIletisi(sorPencere, m)) {
         TranslateMessage(&m);
         DispatchMessageW(&m);
@@ -465,7 +497,7 @@ static LRESULT CALLBACK durumIslem(HWND h, UINT m, WPARAM w, LPARAM l) {
     else if (LOWORD(w) == KD_KOPYA) {
       for (const AgNot& n : durumNot)
         if (!n.komut.empty()) {
-          panoyaKoy(h, n.komut);
+          panoyaKoy(n.komut);
           SetWindowTextW((HWND)l, D(L"Kopyalandı"));
           InvalidateRect((HWND)l, nullptr, FALSE);
           break;

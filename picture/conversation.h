@@ -332,7 +332,7 @@ static int konusmaBul(POINT p) { // the text under the mouse, or -1
 static void konusmaTikla(POINT p) { // a text goes to the clipboard as it is shown
   const int i = konusmaBul(p);
   if (i < 0) return;
-  odaDurum(panoyaKoy(ozPencere, mesajlar.l[i].metin) ? D(L"Mesaj kopyalandı.") : D(L"Kopyalanamadı; yeniden dene."));
+  odaDurum(panoyaKoy(mesajlar.l[i].metin) ? D(L"Mesaj kopyalandı.") : D(L"Kopyalanamadı; yeniden dene."));
 }
 static void konusmaOkundu() { // what has stood on the screen is read. The newest end has to be seen for that: whoever reads an older part has not seen what came below it
   if (mesajYeri.hesap || !konusmaAcik() || konusmaKay) return;
