@@ -124,7 +124,7 @@ static UINT_PTR acikSaat = 0;
 #ifdef JJ_DENETIM
 static const AcikGirdi* denemeAcik = nullptr; // check build: what is seen there; it never looks at the keys of whoever sits here
 static bool denemeVar = false;                // a notice is on the screen, although it was taken back or is over
-static bool denemeEkran = true;               // the one that was just given is on the screen
+static bool denemeEkran = true;               // the one that was just given is on the screen; false: denemeVar says whether any is
 static int denemeIstendi = 0;                 // how often the keyboard was asked for
 #endif
 static bool bildirimMi(HWND h) { // a notice of Windows, ours or another one. Its title is in the language of Windows, so it is known by its program and its size: the list of all notices is as high as the screen
@@ -161,13 +161,15 @@ static bool bildirimVar() { // one is on the screen
   }
   return false;
 }
-static bool haberEkranda() { // the one that Windows says it shows
+static bool haberBurada() { // the one that Windows says it shows, and not one that stood there before it was given (haberBaskasi)
 #ifdef JJ_DENETIM
-  if (denemeKay) return denemeEkran;
+  if (denemeKay && denemeEkran) return true;
 #endif
-  return bildirimVar();
+  const bool var = bildirimVar();
+  if (!var) haberBaskasi = false;
+  return var && !haberBaskasi;
 }
-// On Windows 10 and its servers a notice that was taken back stays now and then, and saying it again does nothing: for Windows it has gone. It goes with its icon. Once for each that was taken back, and only if one stands there
+// On Windows 10 and its servers a notice that was taken back or clicked stays now and then, and saying it again does nothing: for Windows it has gone. It goes with its icon. Once for each, and only if one stands there
 static void haberKaldir(ULONGLONG simdi) {
   const ULONGLONG ms = simdi - haberCekAn;
   if (haberVerildi && !haberGoruldu) return; // the next one was given and has not come up: it takes the place of this one, or is held up by it (20 s, haberBak)
@@ -356,7 +358,7 @@ static void tepsiPenceresiAc(POINT f, bool dugme) { // dugme: a click on the ico
   if (!denemeKay) SetFocus(ilk);
 }
 // What must not be cut off without a question, besides a locked swap: a name that is being bought (1) and money that is on its way (2)
-static int surenIs() { return (isimSuruyor || paraYolda[3] ? 1 : 0) | (paraGidiyor() ? 2 : 0); }
+static int surenIs() { return ((isimSuruyor && !isimBakar) || paraYolda[3] ? 1 : 0) | (paraGidiyor() ? 2 : 0); }
 // Closing the program also cuts off a message, a mail or a page (8), and takes what was written in a room and not sent (4). So does another network: the program begins anew there
 static int birakilan() { return surenIs() | (paraYolda[4] ? 8 : 0) | (yaziBekler() ? 4 : 0); }
 static std::wstring kapanYazi; // the texts of which it was said that they may go

@@ -396,7 +396,7 @@ static void odaKapat();
 static void kendiSor();
 static void kapiPenceresiAc();
 static void kutuHaber(int ne);
-enum { HB_MESAJ = 1, HB_MAIL = 2, HB_SONUC = 4, HB_SORU = 8, HB_TAKAS = 16 }; // news.h: a message, a mail, work that has ended, a question of the swap desk, anything else of that desk
+enum { HB_MESAJ = 1, HB_MAIL = 2, HB_SONUC = 4, HB_SORU = 8, HB_TAKAS = 16, HB_YARIM = 32, HB_UYARI = 64 }; // news.h: a message, a mail, work that has ended, a question of the swap desk, anything else of that desk, a purchase of a name that was cut off
 static void haberVer(int oda, const wchar_t* ust, const std::wstring& y, int kutu = 0);
 static bool haberGeri(int kutu, int oda = -1);
 static void acikBasla(HWND pencere, bool resimde = false), acikBitti(HWND pencere); // tray.h: a menu (nullptr; resimde: the one on the picture) or the window of the icon opens · it is closed
@@ -406,12 +406,17 @@ static void odaSec(int renk);
 static void zincirKart(bool baska);
 static void kartSil(int odalar, bool isikDa);
 static bool haberTiklandi(UINT ne);
+static void haberDondu(), haberSor(); // news.h: the user is back at this program · asks soon whether the screen is free
 enum { PAROLA_SAAT = 3 }; // timer of the main window: watch.h
 static void parolaBekci(ULONGLONG simdi, bool ayrildi);
 static void parolaBos();
 static bool kasaAyrildi();
 static void oturumDinle(HWND h);
 static void ayrilisBak(UINT m, WPARAM w);
+static void oturumDagit(); // talk.h
+static void oturumTam(int no);
+static void oturumHaber();
+static void moGeldi(int w, LPARAM no);
 struct AgSecenek {
   int kapi;
   Ham klasor;
@@ -441,8 +446,10 @@ static std::wstring dugumGunlugu() {
 static void dilKur();
 static bool pencereAcik();
 static void isimBitti();
+static void yarimGeldi(bool ilk);
+static void isimAdimiGoster();
 static void kalanSoyle();
-static void haberKapan();
+static void haberKapan(), haberGider();
 static bool izleniyor();
 static void izleBirak();
 static void izleYeniden();
@@ -536,6 +543,7 @@ static HMENU menuKur() {
   return m;
 }
 static void menuAc(bool simge) { // simge: opened at the icon next to the clock, otherwise on the picture
+  kayit("menu acildi: %s", simge ? D("simgede") : D("resimde")); // first of all: a click that brings no menu and not this line has not reached the program
   POINT p{merkezX, merkezY};
   GetCursorPos(&p);
 #ifdef JJ_DENETIM
@@ -613,6 +621,11 @@ static LRESULT CALLBACK anaIslem(HWND h, UINT m, WPARAM w, LPARAM l) { // grab a
     else GetCursorPos(&p);
     return p;
   }; // the window can move between frames: what counts is the mouse's place on the screen
+  // Whose WM_APP number is which. A new one takes the next that nobody has, whichever window it goes to: the compiler does not see the same number in two windows
+  //   this window: 1 a frame · 4 a site asks · 6 the own node · 7 the icon · 9 started a second time · 12 a message or mail · 13 a purchase has ended · 14 a notice of another thread
+  //                15 JJ or a name has come · 16 a line of the open messages · 17 the reading behind a sent message · 18 purchases that were cut off · 19 a step of a purchase; check build: 3, 10, 11
+  //   a room (room.h): 2 its first list · 5 the result of a purchase · 20 a purchase has begun
+  //   the swap desk (swaps.h, TKM_...): 1 to 5, from before this list
   switch (m) {
   case WM_APP + 1:
     kareBekliyor = false;
@@ -643,6 +656,7 @@ static LRESULT CALLBACK anaIslem(HWND h, UINT m, WPARAM w, LPARAM l) { // grab a
   case WM_WTSSESSION_CHANGE: ayrilisBak(m, w); return 0;
   case WM_POWERBROADCAST: ayrilisBak(m, w); return TRUE;
   case WM_APP + 4: kapiPenceresiAc(); return 0;
+  case WM_APP + 18: yarimGeldi(w != 0); return 0; // the purchases that were cut off were read (yarimDongu)
   case WM_APP + 6: kendiSor(); return 0; // the node that belongs to the picture is in a folder that has to be asked about first (kendiDugumum)
   case WM_APP + 12: // a message or mail has come (w), or was read, or another wallet is looked at (l): said by kutuDongu and kutuOkundu
     if (l & 3) {
@@ -650,10 +664,14 @@ static LRESULT CALLBACK anaIslem(HWND h, UINT m, WPARAM w, LPARAM l) { // grab a
       kartSil(((int)l & 3) << 1, true);
     }
     kutuHaber((int)w);
+    if (w & 1) oturumHaber();
     return 0;
+  case WM_APP + 19: isimAdimiGoster(); return 0; // a step of the purchase
   case WM_APP + 13: isimBitti(); return 0; // the purchase of a name has ended
   case WM_APP + 14: haberGeldi(); return 0; // a notice from another thread
   case WM_APP + 15: zincirKart(w != 0); return 0; // JJ or a name has come (said by zincirHaber)
+  case WM_APP + 16: moGeldi((int)w, l); oturumDagit(); return 0; // a line of the messages that stay open (session.h)
+  case WM_APP + 17: oturumTam((int)w); return 0; // the reading behind a message that was sent with the password (talk.h)
   case WM_APP + 7:
     if (haberTiklandi(LOWORD(l))) return 0;
     if (LOWORD(l) == WM_RBUTTONUP) menuAc(true);
@@ -706,6 +724,7 @@ static LRESULT CALLBACK anaIslem(HWND h, UINT m, WPARAM w, LPARAM l) { // grab a
       surukleniyor = false;
       ReleaseCapture();
       if (abs(p.x - surukBas.x) + abs(p.y - surukBas.y) < 5) { // not dragged: a click. The feature of the colour that was clicked opens
+        haberDondu();
         if (merkezX != surukMX || merkezY != surukMY) {
           merkezX = surukMX;
           merkezY = surukMY;
@@ -767,10 +786,7 @@ static LRESULT CALLBACK anaIslem(HWND h, UINT m, WPARAM w, LPARAM l) { // grab a
   case WM_DESTROY:
     haberKapan();
     kalanSoyle();
-    if (tepsiVar) {
-      tepsiGonder(NIM_DELETE, &tepsi);
-      tepsiVar = false;
-    }
+    haberGider();
     PostQuitMessage(0);
     return 0;
   }

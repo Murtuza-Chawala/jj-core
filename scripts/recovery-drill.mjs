@@ -3,13 +3,13 @@
 //   node scripts/recovery-drill.mjs check <data directory> [--rules-hash <sha256>]
 //       reads a data directory (of a stopped node, or a backup) and says what a node would do with it. Writes nothing, starts
 //       nothing. Run it after a crash and on every backup you rely on. NOTE: the node deals with it by itself, or you should know it.
-//       PROBLEM: you have to act. Exit code 0: no problem, 1: problems. It checks form and links, not the rules: for those use verify-chain.
+//       PROBLEM: you have to act. Exit code 0: no problem, 1: problems, 2: wrong arguments. It checks form and links, not the rules: for those use verify-chain.
 //   node scripts/recovery-drill.mjs run --program <jjnet>
 //       plays the cases on two throwaway local nodes (ports 8200, 8201 and 8210, 8211; temporary folder): a damaged chain file, a
 //       missing rules file, a restored backup. Exit code 1 if a node does not behave as documented.
 import { createHash } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { waitUntil } from '../tests/e2e/lib/wait.mjs';
@@ -187,7 +187,11 @@ async function run(program) {
 
 const a = process.argv.slice(2), option = (n) => { const i = a.indexOf(n); return i >= 0 ? a[i + 1] : undefined; };
 if (a[0] === 'check' && a[1] && !a[1].startsWith('--')) {
+  if (a.length > 2 && a[2] !== '--rules-hash') { console.error('unknown argument: ' + a[2]); process.exit(2); }
+  if (a.length > 2 && !/^[0-9a-f]{64}$/.test(a[3] ?? '')) { console.error('--rules-hash needs the hash of a rules file: 64 characters, 0-9 and a-f'); process.exit(2); }
+  if (a.length > 4) { console.error('unknown argument: ' + a[4]); process.exit(2); }
   if (!existsSync(a[1])) { console.error('no such directory: ' + a[1]); process.exit(2); }
+  if (!statSync(a[1]).isDirectory()) { console.error('not a directory: ' + a[1]); process.exit(2); }
   const { problems, notes, info } = check(a[1], option('--rules-hash'));
   for (const x of info) console.log('  info     ' + x);
   for (const x of notes) console.log('  NOTE     ' + x);

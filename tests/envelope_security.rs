@@ -16,7 +16,6 @@
 //
 // Tests whose name starts with `known_limit_` PASS today on purpose: they document a property of today's design that is a
 // known weakness (TEST-PLAN section 0). They are not hidden; when the design changes, the test must be changed with it.
-// Tests marked #[ignore = "known defect: ..."] FAIL today; they hold the assertion that should be true after a fix.
 use jj_core::chain::sha;
 use jj_core::services::{is_address, read_address, verify_mailbox_manifest, verify_site, write_address};
 use jj_core::wallet::{self, Account};

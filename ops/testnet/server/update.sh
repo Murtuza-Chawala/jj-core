@@ -51,7 +51,7 @@ go_back() {
 }
 
 read_conf "$CONF"
-[ "$ROLE" = node ] || die "on a prober machine: install the new program with setup.sh's steps by hand; it keeps no chain"
+[ "$ROLE" = node ] || die "on a prober machine: setup.sh install changes the program too; it keeps no chain (docs/UPGRADING.md)"
 case $command in
 to)
   program="" sha="" rules="" hash="" sums="" sig="" signers="" signer=""

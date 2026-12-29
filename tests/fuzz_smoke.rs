@@ -15,7 +15,7 @@
 //   open_envelope  : a mutated envelope opens to the original text or not at all
 // Not reachable without changing src (private functions): node.rs parse_parts (chunked HTTP replies), the HTTP request parser in
 // connection(), public_key_of (IPv6 /64 grouping). Those are covered end to end by tests/e2e/p2p-robustness-test.mjs.
-// Run: cargo test --release --test fuzz_smoke            known defects: cargo test --release --test fuzz_smoke -- --ignored
+// Run: cargo test --release --test fuzz_smoke
 use jj_core::bridge::{bind_decode, bind_text, eth_address, eth_sign, is_bridge_name, sol_address, sol_sign};
 use jj_core::chain::{apply_tx, block_hash, find_work, payouts_sorted, sig_valid, tx_fee, Chain, Config, Name, State, MIN_FEE, UNIT};
 use jj_core::services::{base64_decode, base64_encode, content_type_ok, parse_percent, read_address, verify_mailbox_manifest, verify_site, write_address, FILE_LIMIT, SITE_FILE_COUNT, SITE_LIMIT};

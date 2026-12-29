@@ -244,7 +244,7 @@ impl Takes {
             let same = count(&|k| k.first().offer == t.first().offer);
             if self.takes.len() >= if same < FIRST { MOST } else { ROOM } || same >= PER_OFFER || count(&|k| k.taker() == t.taker()) >= PER_TAKER { return Err("full"); }
             if !t.answered() && !t.offer.offer.sells {
-                let all = self.takes.values().filter(|k| k.taker() == t.taker() && !k.offer.offer.sells).fold(t.jj(), |n, k| n.saturating_add(k.jj()));
+                let all = self.takes.values().filter(|k| k.taker() == t.taker() && !k.offer.offer.sells && !k.finished()).fold(t.jj(), |n, k| n.saturating_add(k.jj()));
                 if all > balance(t.taker()) { return Err("balance"); }
             }
             t.check(0)?;
@@ -408,6 +408,25 @@ mod tests {
         assert!(t.put(&sell(&p), &b, "t", NOW, |_| 5 * UNIT).is_ok());
         assert_eq!(t.put(&sell(&q), &b, "t", NOW, |_| 5 * UNIT), Err("balance"));
         assert!(t.put(&sell(&q), &b, "t", NOW, |_| 6 * UNIT).is_ok());
+    }
+    /// With the seller's answer the JJ are locked, or the lock waits for its block. They are not asked for a second time beside the balance that the lock has left
+    #[test]
+    fn what_is_locked_is_not_asked_for_again() {
+        let (p, q) = (offer(1, false), offer(4, false));
+        let mut b = board(&p);
+        b.put(&q.json(), "t", NOW, rich).unwrap();
+        let sells = |p: &Posted, jj: i64| Take::new(p, jj, String::new(), String::new(), &who(2), NOW).unwrap();
+        let first = sells(&p, 3 * UNIT);
+        let a = ask(&p, 1, 3 * UNIT, NOW + TAKE_MS);
+        let asked = first.answer(a.text(&who(1)), proof(&a, 1), &who(1), NOW);
+        let mut t = Takes::default();
+        for k in [&first, &asked] {
+            t.put(&k.json(), &b, "t", NOW, |_| 5 * UNIT - 1).unwrap();
+            assert_eq!(t.put(&sells(&q, 2 * UNIT).json(), &b, "t", NOW, |_| 5 * UNIT - 1), Err("balance"), "not locked yet");
+        }
+        t.put(&asked.answer(deal(&a, 2), String::new(), &who(2), NOW).json(), &b, "t", NOW, |_| 2 * UNIT).unwrap();
+        assert_eq!(t.put(&sells(&q, 2 * UNIT).json(), &b, "t", NOW, |_| 2 * UNIT - 1), Err("balance"));
+        assert!(t.put(&sells(&q, 2 * UNIT).json(), &b, "t", NOW, |_| 2 * UNIT).is_ok(), "3 are locked, 2 are left for the other one");
     }
     /// Many takes against one maker: they fill that offer's places and nobody else's, none pushes another one out, and minutes later all is as before
     #[test]

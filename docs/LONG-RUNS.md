@@ -1,7 +1,7 @@
 # Long runs
 
-Checks that take too long for every push run on GitHub Actions on a schedule, on `main`. They are not part of `ci.yml` and do not
-block a pull request. All times are UTC; GitHub may start a scheduled run later. The minutes are estimates.
+Checks that take too long for every push run on GitHub Actions on a schedule, on `main`. They are not part of `ci.yml`. A pull request that does not
+change what they are made of does not start them: `bad-day.yml` also runs on one that changes itself, `tests/e2e/bad-day.mjs` or `src/node/handover.rs`. All times are UTC; GitHub may start a scheduled run later. The minutes are estimates.
 
 | Workflow | When | What | Runner minutes | Red means |
 |---|---|---|---|---|

@@ -38,18 +38,17 @@ static void durumCizim(Panel& P, Gdiplus::Graphics& g) {
     }
   }
 }
-static void panoyaKoy(HWND h, const std::wstring& y) {
+static bool panoyaKoy(HWND h, const std::wstring& y) { // false: it does not stand there
   HGLOBAL b = GlobalAlloc(GMEM_MOVEABLE, (y.size() + 1) * sizeof(wchar_t));
-  if (!b) return;
+  if (!b) return false;
   memcpy(GlobalLock(b), y.c_str(), (y.size() + 1) * sizeof(wchar_t));
   GlobalUnlock(b);
-  if (!OpenClipboard(h)) {
-    GlobalFree(b);
-    return;
-  }
-  EmptyClipboard();
-  if (!SetClipboardData(CF_UNICODETEXT, b)) GlobalFree(b);
-  CloseClipboard();
+  bool acik = false;
+  for (int i = 0; i < 6 && !(acik = OpenClipboard(h)); i++) Sleep(20); // another program holds it for a moment
+  const bool oldu = acik && EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, b);
+  if (!oldu) GlobalFree(b);
+  if (acik) CloseClipboard();
+  return oldu;
 }
 // The user has seen the summary of this folder and said yes: jjnet writes that down in its own list (src/own_folders.rs)
 // The yes is for the summary that was shown: jjnet refuses if the folder is another one by now. Called from where the yes was pressed, and nowhere else

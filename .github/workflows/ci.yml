@@ -46,9 +46,8 @@ jobs:
       - name: Fuzz targets still compile
         run: cargo check --manifest-path fuzz/Cargo.toml --bins
 
-      - name: Known defects (expected to fail until fixed; does not fail the build)
-        continue-on-error: true
-        run: cargo test --release --no-fail-fast -- --ignored --skip sweep
+      - name: Tests marked as ignored (those of the known defects have to fail, all others to pass)
+        run: python3 tests/known_defects.py
 
   # beside the Rust tests, because it takes longer than they do. It builds the program again: from the cache that is a minute, no longer than waiting for a file from the job above
   end-to-end:

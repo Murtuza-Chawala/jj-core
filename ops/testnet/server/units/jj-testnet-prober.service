@@ -8,12 +8,14 @@ StartLimitIntervalSec=0
 [Service]
 User=jj-testnet
 Group=jj-testnet
+Environment=PROBE_OWN=1
 EnvironmentFile=/etc/jj-testnet/node.conf
-ExecStart=/opt/jj-testnet/current/jjnet prober --nodes ${PROBE_NODES} --key /var/lib/jj-testnet/deneyici.json --interval ${PROBE_INTERVAL}
+ExecStart=/opt/jj-testnet/current/jjnet prober --nodes ${PROBE_NODES} --own ${PROBE_OWN} --key /var/lib/jj-testnet/deneyici.json --interval ${PROBE_INTERVAL}
 Restart=always
 RestartSec=10
 MemoryMax=512M
-TasksMax=64
+# it asks up to 64 entries at once, and up to 64 names are looked up at once, each in a thread of its own
+TasksMax=200
 LimitCORE=0
 UMask=0077
 StateDirectory=jj-testnet

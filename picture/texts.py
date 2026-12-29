@@ -33,7 +33,7 @@ for (wide, tr), en in entries.items():
     if TURKISH.search(en):
         bad.append(f'Turkish letter in the English: {en}')
 
-TABLES = ('OZELLIK_TR[4]', 'RET_KODU[]', 'HATA_CUMLE[]', 'SONUC_CUMLE[]', 'TAKAS_DURUM[]')
+TABLES = ('OZELLIK_TR[4]', 'RET_KODU[]', 'HATA_CUMLE[]', 'ELDE_CUMLE[]', 'SONUC_CUMLE[]', 'TAKAS_DURUM[]')
 found, used = set(), set()
 files = re.findall(r'#include "(\w+\.h)"', (here / 'jj.cpp').read_text(encoding='utf-8')) + ['jj.cpp']
 TOKEN = re.compile(r'''//[^\n]*|/\*.*?\*/|"(?:[^"\\\n]|\\.)*"|(?<!\d)'(?:[^'\\\n]|\\.)+'|#include[^\n]*''', re.S)
@@ -54,6 +54,8 @@ for name in files:
         start = m.start() - len(wide)
         used.add((wide, x))
         before = t[max(0, start - 300):start]
+        if name == 'self_test.h' and TURKISH.search(x) and re.search(r'(?<!\w)D\($', before.rstrip()) and (wide, x) not in entries:
+            bad.append(f'self_test.h:{t.count(chr(10), 0, start) + 1}: the program does not say this any more, or not in English: {x}')
         if any(a <= start < b for a, b in trial) or 'gunluk(' in before.split(';')[-1]:
             continue
         table = any(a < start < b for a, b in tables)
@@ -76,7 +78,7 @@ for name in files:
         if n > (2 if what.startswith('Multi') else 1) * (name == allowed):
             bad.append(f'{name}: {what} is used outside its one place')
 # `Ham` has three ways out (node.h), and the compiler sees to it that there is no other. The third, `yolu`, gives the letters as they came: these are its places
-PLACES = [r'(?:agIstek\(|kapiIstek\(o\.yer\.kapi, )L"GET", (?:L"/[a-z-]+/" \+ )?yolu\(ham\([\w +]+\)\), ""\)', r'yerelKlasor\(yolu\(ham\(klasor\)\)\)', r'\b(?:yol|k|cikti) = yolu\(a\.klasor\) \+ L"\\\\[a-z-]+\.txt"',
+PLACES = [r'(?:agIstek\(|kapiIstek\((?:o\.yer\.)?kapi, )L"GET", (?:L"/[a-z-]+/" \+ )?yolu\(ham\([\w +]+\)\), ""\)', r'yerelKlasor\(yolu\(ham\(klasor\)\)\)', r'\b(?:yol|k|cikti) = yolu\(a\.klasor\) \+ L"\\\\[a-z-]+\.txt"',
           r'birakilan = yolu\(x\.klasor\);', r'const std::wstring y = yolu\(ham\(jsonCoz\(x\)\)\); yerelKlasor\(y\)', r'L"\\\\cuzdanlar\\\\" \+ yolu\(ham\(y\.ag\)\)',
           r'return k \+ yolu\(ham\(ad\)\);', r'L"node", L"--data", yolu\(a\.klasor\)\}', r'klasor(?:Kimin|Izni)\(yolu\([ab]\.klasor\)(?:, &acilmaz)?\)', r'agAyarYaz\(L"baslattigim", yolu\(a\.klasor\)\)']
 # A command line comes from `Komut` (program.h), which quotes each argument; nothing else puts one together, and nothing else starts a program
@@ -150,13 +152,19 @@ ALLOW = {
     'ozPencere ozParola ozAlan ozRenk odaNo OZELLIK odaSekme odaDurumYazi odaIste odaIsteNo panelAlanEski tepsiUzerinde': 'likewise',
     'odaBekci masaBekci kapiBekci kasaBekci': 'whether the user has left the computer: a password field is then emptied, nothing else',
     'odaSonucSoz odaIsimListe odaYine isimBiten': 'what stands below the button and which name the list is read again for: shown afterwards, never signed',
-    'isimSuruyor isimKilit isimSonuc isimKod isimAdi paraYolda kapanIs kapanDevir kapanGec kapanAg kapanEvet kapanYazi onaySira': 'the name that is being bought, how many questions there were, the money on its way, and the question before that is cut off',
+    'isimSuruyor isimKilit isimSonuc isimAdi paraYolda kapanIs kapanDevir kapanGec kapanAg kapanEvet kapanYazi onaySira': 'the name that is being bought, how many questions there were, the money on its way, and the question before that is cut off',
+    'yarimlar yarimYer yarimYeni yarimKilit yarimYazildi yarimOkunan yarimIstek': 'what became of an earlier purchase of the name, read for the place that is approved: it can add a warning to the question, and choose the way that locks no deposit',
+    'yarimBizim isimYol isimSayfa isimBakar': 'that no notice comes about a purchase of this run, and how far a purchase is: shown afterwards',
     'sorPan sorPencere sorEvet sorCevap sorKime sorOkundu sorBaslik sorEvetYazi sorYuk sorTam sorKay sorTeker sorYazi sorSonra': 'the window of the question about a folder: its text is given to it',
+    'isVazgec okumaBirakildi oturumSira': 'a job behind the windows is given up, or the user has left the computer meanwhile: can only refuse',
     'odaTaslak': 'whether something written waits in a room: asked about before the program closes',
     'odaIsler': 'and whether it was sent already',
+    'formlar': 'the same for the texts of the other conversations',
+    'formHesap': 'the account of the text in the fields: that of the box beside the password, and of nothing else (formHesapGec)',
+    'odaForm': 'the recipient beside an open conversation: it stands above the conversation and in the field, and what goes out goes there',
     'ucretKapali onayKapali sorKapali': 'the room that a question has switched off, to be switched on when it ends',
     'odaHazir denemeOne': 'whether a room stands there: it gets the keys when the question is over',
-    'isimSuruyor isimKilit isimSonuc isimKod isimAdi paraYolda kapanIs kapanDevir kapanGec kapanAg kapanEvet kapanYazi kapanKur': 'the name that is being bought, the money on its way, and the question before that is cut off',
+    'isimSuruyor isimKilit isimSonuc isimAdi paraYolda kapanIs kapanDevir kapanGec kapanAg kapanEvet kapanYazi kapanKur': 'the name that is being bought, the money on its way, and the question before that is cut off',
     'ana ornek calisiyor ingilizce denetim denemeKay denemeEvet denemeSure denemeDpi': 'the program: its main window, its language, and the switches of the check build',
 }
 ALLOW = set(' '.join(ALLOW).split())
@@ -189,10 +197,12 @@ CAPTURE = {
 }
 # not looked into: what they do is no sentence that somebody agrees to
 PASS = {
+    'isimBekle': 'after the work: asks the node whose name it is by now, and that is said about the purchase; nothing is agreed to any more',
     'agSessiz': 'whether the node answers at all: can only refuse', 'yerSusuyor': 'the same for a place that was known', 'baskaYer': 'only compares with the present place: what was drawn for another one goes',
-    'kayit': 'writes the log', 'gunluk': 'writes the log of the check build', 'takasHaber': 'a notice beside the clock', 'haberGeri': 'takes such a notice back', 'arkada': 'runs what it is given, and that is looked at where it stands. In the thread of the windows it lets their messages through until that is done, so timers and notices run in between: whoever calls it looks afterwards whether his window and his place are still the same',
+    'kayit': 'writes the log', 'gunluk': 'writes the log of the check build', 'takasHaber': 'a notice beside the clock', 'haberGeri': 'takes such a notice back', 'haberSoruGoruldu': 'takes back the notice of one question that is gone', 'arkada': 'runs what it is given, and that is looked at where it stands. In the thread of the windows it lets their messages through until that is done, so timers and notices run in between: whoever calls it looks afterwards whether his window and his place are still the same',
     'isci': 'runs what it is given in a thread of its own, and that is looked at where it stands',
-    'kutuBasla': 'what counts as read in the inbox', 'kutuOkundu': 'the same', 'kapatSur': 'the same as kapat, after a yes', 'kapat': 'closes the picture. It reads which node belongs to it and asks whether that one is to stop: that window (kapanPenceresi) is looked at itself', 'agGec': 'goes to another network: asks by itself (klasorIzni)', 'agListeBak': 'reads the list of networks again for the next menu', 'kasaPenceresiAc': 'opens the window of the wallet, which is looked at itself',
+    'oturumOnce': 'only ends what was open before a reading, and counts', 'oturumArdindan': 'only for messages: after the work, opens the process that stays open, for exactly the place it is given (moSaat ends it when that is another one)',
+    'oturumIsi': 'gives the reading or the message to the process that was opened for exactly the place it is given (moAcik compares it), with the full address it is given; what it says goes to the room, which is looked at itself', 'oturumVar': 'only compares the place with that of the open process', 'konusmaAdresi': 'whether anything in the form was written by the user, or only put there by an open conversation', 'mesajEkle': 'shows a message that has gone in its conversation', 'mesajSonucu': 'reads what the wallet program says about a message that was sent', 'kutuBasla': 'what counts as read in the inbox', 'kutuOkundu': 'the same', 'kapatSur': 'the same as kapat, after a yes', 'kapat': 'closes the picture. It reads which node belongs to it and asks whether that one is to stop: that window (kapanPenceresi) is looked at itself', 'agGec': 'goes to another network: asks by itself (klasorIzni)', 'agListeBak': 'reads the list of networks again for the next menu', 'kasaPenceresiAc': 'opens the window of the wallet, which is looked at itself',
     'kasaBittiGoster': 'after the wallet is made: its result, and the list of the wallet room read again for the present place', 'odaYenile': 'draws the whole room again, with what the picture knows at this moment (node, mining, lists). What stands below its password is parolaYeriYazi, and that is looked at itself', 'odaYerlesim': 'places the fields',
     'odaBitti': 'after the work: its result. The list beside it is then read again for the present place, which can be another one than that of the work', 'odaTusu': 'a key in a room beside the question: it goes there or nowhere, and answers nothing', 'odaKalanVer': 'the same, in a room that was left: only a sentence', 'kazmaBak': 'after the work: the numbers about mining', 'jjnetKomutu': 'the path of jjnet, and in the check build another one', 'kendiBul': 'which node belongs to the picture, and whether it runs: the question that follows (klasorIzni) is about its folder and is looked at itself', 'cuzdanKaydi': 'writes the log', 'yerlestir': 'where a window opens',
     'klasorBilgisi': 'asks jjnet what the folder that is given will do. It follows the folder and keeps the answer until a file in it changes; it reads nothing about the network that is listened to',
@@ -335,6 +345,33 @@ if len(reasons) != 10:
 for x in reasons + ['Compare it with your address if you know it: other words, or another order, make another wallet.']:
     if x not in trial or f'"{re.sub(r"(?<=[ ])7(?=[ .])", "{}", x)}"' not in wallet:
         bad.append(f'wallet_cli.rs does not say: {x}')
+# ---- the steps of a purchase are read from the lines of the wallet program: every piece of these patterns stands in one of its sentences
+sentences = re.sub(r'(?m)^ *//.*$| // .*$', '', wallet + (here.parent / 'src' / 'wallet_cli' / 'names.rs').read_text(encoding='utf-8'))
+own = (here / 'purchase.h').read_text(encoding='utf-8')
+patterns = [x for f in ('isimSatirGeldi', 'yarimSonuc', 'isimAlVe', 'isimGitti', 'belirsizMi', 'isimKesikSozu', 'eskiAlim') for x in re.findall(r'"((?:step|resuming|asking|waiting|commitment|the (?:deposit|second|chain|commitment|node)|\.jj |NOT KNOWN|node rejected|cannot reach)[^"]*)"', re.search(r'(?ms)^static [^\n]*\b' + f + r'\(.*?^\}', own)[0])]
+if len(patterns) != 27:
+    bad.append(f'purchase.h: {len(patterns)} patterns for the lines of a purchase, not 27')
+# and what is said about them. Not looked at: the order of the pieces, and whether it is this sentence of the wallet program and not another one that they stand in
+translated = (here / 'wallet.h').read_text(encoding='utf-8')
+for table, begins, ends, many in (('HATA_CUMLE', '*.jj belongs to *: it expires', '*.jj was registered first by *', 29), ('SONUC_CUMLE', 'step 1/2: *', 'step 2/2: *', 16)):
+    keys = [k.replace('\\"', '"') for k in re.findall(r'\{"((?:[^"\\]|\\.)*)",', re.search(r'(?s)static const Ceviri ' + table + r'\[\] = \{(.*?)\n\};', translated)[1])]
+    first, last = (next(i for i, k in enumerate(keys) if k.startswith(x)) for x in (begins, ends))
+    if last - first + 1 != many:
+        bad.append(f'wallet.h: {last - first + 1} sentences about a purchase in {table}, not {many}')
+    patterns += keys[first:last + 1]
+patterns += [' (the commitment is kept in ', 'NOT KNOWN: ', 'cannot reach node: ', 'the node is still opening: ']
+def is_said(piece): # as a whole, or put together from pieces that are
+    p = piece.strip().rstrip('.')
+    if len(p) <= 2 or p in sentences:
+        return True
+    parts = re.split(r'(?<=:) |(?<=\.) | (?=\()|(?<=\()|(?<= is) ', p, maxsplit=1)
+    return len(parts) == 2 and all(is_said(q) for q in parts)
+
+
+for x in patterns:
+    for piece in x.replace('.jj extended', '*extended').split('*'):
+        if not is_said(piece):
+            bad.append(f'wallet_cli.rs does not say: {piece} (of {x})')
 print(f'{len(entries)} texts:', 'all fine' if not bad else '')
 print('\n'.join(bad))
 sys.exit(bool(bad))

@@ -156,7 +156,7 @@ fn it_asks_nobody_itself() {
     assert_eq!(peer.board(), 0, "{:?}", peer.asked.lock().unwrap());
 }
 fn answer(s: std::net::TcpStream, asked: &Mutex<Vec<String>>, carries: bool) -> Option<()> {
-    let mut r = BufReader::new(s.try_clone().ok()?);
+    let mut r = BufReader::new(&s); // no clone: on Windows a program that is started meanwhile would get it and keep the connection open
     let (mut first, mut length) = (String::new(), 0usize);
     r.read_line(&mut first).ok()?;
     loop { let mut l = String::new(); if r.read_line(&mut l).ok()? == 0 || l.trim().is_empty() { break; } if let Some((k, v)) = l.split_once(':') { if k.eq_ignore_ascii_case("content-length") { length = v.trim().parse().ok()?; } } }
@@ -169,6 +169,6 @@ fn answer(s: std::net::TcpStream, asked: &Mutex<Vec<String>>, carries: bool) -> 
         _ => (404, json!({ "hata": "none" })),
     };
     asked.lock().unwrap().push(format!("{method} {path_}"));
-    let (mut s, v) = (s, v.to_string());
-    write!(s, "HTTP/1.1 {code} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{v}", v.len()).ok()
+    let v = v.to_string();
+    write!(&s, "HTTP/1.1 {code} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{v}", v.len()).ok()
 }

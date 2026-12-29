@@ -1,6 +1,6 @@
 // Transaction and block-level money rules, Bitcoin-style (TEST-PLAN.md section 2 "Bitcoin", table T).
 // Chains are built in memory with a tiny SHA-256 difficulty (no RandomX), so the whole file runs in well under a second.
-// Run: cargo test --release --test tx_rules            known defects: cargo test --release --test tx_rules -- --ignored
+// Run: cargo test --release --test tx_rules
 use jj_core::chain::{apply_tx, compute_payouts, find_work, payouts_sorted, reward, tx_fee, Chain, Config, State, HALVING, MIN_FEE, QUEUE, TX_SIZE, UNIT};
 use jj_core::wallet::{account_from_seed, name_tx, transfer_tx, transfer_tx_, Account};
 use serde_json::{json, Map, Value};

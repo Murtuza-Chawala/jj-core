@@ -25,7 +25,8 @@ static void taslakVerilen(int renk) { // what was given to a job, and is done, d
     if (y[i] == IS_BITTI) t.alan[i].clear();
     t.var |= !t.alan[i].empty(); // of one that still runs: it may come back
   }
-  if (!t.var) t = OdaTaslak{};
+  if (renk == 1) formVerilen();
+  if (!t.var && (renk != 1 || !formYazili(-1))) t = OdaTaslak{};
 }
 static void isGeriKoy(int renk, const std::optional<OdaIs>& eski, int no) { // the user said no: it is again as it was, done, if no other one began meanwhile and the text is still the same. no: the room of the press
   if (!eski || std::any_of(odaIsler[renk].begin(), odaIsler[renk].end(), [&](const OdaIs& s) { return s.komut == eski->komut; })) return;
@@ -43,6 +44,7 @@ static void taslakAl() { // the room is left for another one
   const HWND odak = GetFocus();
   for (int i = 0; i < 3; i++) {
     if (!ozAlan[i]) continue;
+    if (!i && konusmaAdresi()) continue; // nobody has written that
     t.alan[i] = alanHam(ozAlan[i]);
     t.var |= !t.alan[i].empty();
     if (ozAlan[i] != (odak ? odak : odaOdakTut)) continue;
@@ -50,17 +52,27 @@ static void taslakAl() { // the room is left for another one
     SendMessageW(ozAlan[i], EM_GETSEL, (WPARAM)&t.bas, (LPARAM)&t.son);
   }
   odaTaslak[ozRenk] = std::move(t);
+  if (ozRenk == 1) formKalir = true;
   taslakVerilen(ozRenk);
 }
 static bool taslakKoy() { // a room is made: what waited there stands in it again
   taslakOdak = -1;
-  const OdaTaslak t = std::exchange(odaTaslak[ozRenk], OdaTaslak{});
+  OdaTaslak t = std::exchange(odaTaslak[ozRenk], OdaTaslak{});
+  struct Sil {
+    OdaTaslak& t;
+    ~Sil() {
+      for (std::wstring& s : t.alan) sil(s);
+    }
+  } tSil{t};
+  const bool gorunen = t.var || (ozRenk == 1 && odaForm.empty() && formYazili(formHesap)); // in the fields, or in a row of the list
+  t.var |= ozRenk == 1 && formYazili(-1); // also if nothing was written in the conversation that was open
   const bool kutu = std::exchange(odaKutuIste, -1) == ozRenk;
   for (int i = 0; i < 3; i++)
     isAlan(ozRenk, i, t.alan[i], -1); // where the field is empty by now, what is written there is a new text, also when it is the same one
+  if (kutu && ozRenk == 1) oturumYeniye = moVar(); // the room reads by itself when it is there
   if (kutu && odaSekme != 1) odaSekmeSec(1); // also when they were counted as read meanwhile
-  if (!t.var) return false;
-  if (const int once = hesapNo(); t.hesap != once) { // the text was written for this account. It is that of this room only
+  if (!t.var) return formDon(kutu), false;
+  if (const int once = hesapNo(); gorunen && t.hesap != once) { // the text was written for this account. It is that of this room only
     SetWindowTextW(ozHesap, std::to_wstring(t.hesap).c_str());
     seciliHesap = t.hesap;
     hesapOnce = once;
@@ -74,14 +86,20 @@ static bool taslakKoy() { // a room is made: what waited there stands in it agai
     taslakOdak = t.odak;
     SendMessageW(ozAlan[t.odak], EM_SETSEL, t.bas, t.son);
   }
+  formDon(kutu);
   return true;
 }
 
 static bool odadaBekler(int r) { // something was written in this room and not sent
   std::array<std::wstring, 3> a;
   if (ozPencere && ozRenk == r)
-    for (int i = 0; i < 3; i++) a[i] = alanHam(ozAlan[i]);
-  return isBekler(r, a, ozPencere && ozRenk == r ? odaSekme : 0) || isBekler(r, odaTaslak[r].alan, odaTaslak[r].sekme);
+    for (int i = konusmaAdresi(); i < 3; i++) a[i] = alanHam(ozAlan[i]);
+  const bool burada = isBekler(r, a, ozPencere && ozRenk == r ? odaSekme : 0);
+  for (std::wstring& s : a) sil(s);
+  return burada || isBekler(r, odaTaslak[r].alan, odaTaslak[r].sekme) || (r == 1 && std::any_of(formlar.begin(), formlar.end(), [](const auto& f) {
+                                                                               const std::array<int, 3> y = formIsi(f);
+                                                                               return std::count(y.begin(), y.end(), (int)IS_YENI) > 0;
+                                                                             }));
 }
 static bool yaziBekler() { // and would be gone with the program
   for (int r = 0; r < 4; r++)
@@ -95,6 +113,8 @@ static std::wstring yaziHepsi() { // all of it, in the same way whether its room
     for (int i = 0; i < 3; i++)
       for (const std::wstring& a : {ozPencere && ozRenk == r ? alanHam(ozAlan[i]) : std::wstring(), odaTaslak[r].alan[i]})
         if (!a.empty()) y += (wchar_t)(L'0' + r) + std::to_wstring(i) + a + L'\1';
+    for (const auto& f : formlar)
+      if (r == 1) y += std::to_wstring(f.first.first) + f.first.second + L'\2' + f.second.kime + L'\2' + f.second.metin + L'\1';
   }
   return y;
 }

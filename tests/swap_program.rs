@@ -42,8 +42,8 @@ fn other_chain() -> (Arc<Other>, String) {
     std::thread::spawn(move || for s in l.incoming().flatten() { answer(s, &c); });
     (o, url)
 }
-fn answer(mut s: TcpStream, o: &Other) -> Option<()> {
-    let mut r = BufReader::new(s.try_clone().ok()?);
+fn answer(s: TcpStream, o: &Other) -> Option<()> {
+    let mut r = BufReader::new(&s); // no clone: on Windows a program that is started meanwhile would get it and keep the connection open
     let mut length = 0;
     loop {
         let mut line = String::new();
@@ -55,7 +55,7 @@ fn answer(mut s: TcpStream, o: &Other) -> Option<()> {
     r.read_exact(&mut body).ok()?;
     let q: Value = serde_json::from_slice(&body).ok()?;
     let a = match o.nim.lock().unwrap().say(q["method"].as_str()?, &q["params"]) { Some(d) => json!({ "jsonrpc": "2.0", "id": 1, "result": { "data": d } }), None => json!({ "jsonrpc": "2.0", "id": 1, "error": { "code": -1 } }) }.to_string();
-    s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", a.len(), a).as_bytes()).ok()
+    (&s).write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", a.len(), a).as_bytes()).ok()
 }
 
 // ---------------------------------------------------------------- JJ and the two people

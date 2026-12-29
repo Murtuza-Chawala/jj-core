@@ -2,12 +2,14 @@
 //! Commands: create · restore [--file <path>] · mnemonic · address [no] [--internal 1] · balance · send <recipient> <JJ>
 //!           name-register <name> [--deposit <JJ>] [--finish] [--new-deposit] · names · names-unfinished [--as json] · name-transfer <name> <to> · mailbox-open · msg-send <recipient> "<message>" · msg-read · msg-room (for a program)
 //!           mail-send <recipient> "<subject>" "<text>" · mail-read · site-publish <folder or html> · page-write "<title>" "<text>" · mine
+//!           history [--blocks n] (what came in and went out) · raise [<sequence no>] (a higher fee for a waiting transaction) · resolve <name or jj1...> (the full address)
 //!           bond --identity <kimlik.json> · unbond --identity <kimlik.json>   (finality membership of a node, rules `bondHeight`)
 //!           swap-ask <JJ> <NIM-test or XRP-test> <amount> · swap-lock "<request>" · swap-pay "<answer>" · swaps [--watch 1]   (a swap with another chain; PROTOCOL.md, "Agreeing on a swap")
 //!           offers [<coin>] · offer-post sell|buy <JJ> <coin> <amount> [--least <JJ>] [--hours 24] [--slot 0] · offer-cancel [--slot 0]   (the offer board; PROTOCOL.md, "Offers")
 //!           offer-take <maker> [<JJ>] [--slot 0]   (PROTOCOL.md, "Taking an offer"; the maker answers in `swaps --watch 1`)
 //!           [--nimiq <url,url>] [--xrp <url,url>]: the nodes of the other chain to ask. The files in the folder `takas` belong to open swaps: do not delete them.
 //!           The seller's secret is in none of them; it is made from the 24 words when it is needed
+//!           For programs, through a pipe (PROTOCOL.md): words · swap-room · gateway-job · msg-room
 //! `--identity <file>`: sign with a node's identity key instead of a keystore account (bond, unbond, send). The bond is taken from and
 //! returns to the identity's own balance: send JJ to its address first, and send what comes back on with `send --identity`.
 //! Options: --keystore <file> (default %USERPROFILE%\JJ\cuzdan.json, or under JJ_DATA) · --node <address> · --port <port> · --account <no>

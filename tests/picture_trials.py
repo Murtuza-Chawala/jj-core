@@ -4,12 +4,13 @@ picture/clicks.py opens every window once; here they are used. The node and the 
 throwaway one on a free port, its coins are worth nothing. Tried are: the picture beside a node it did not start; the 14 tabs of the four rooms, each main button that
 needs something first without it; mining and its settings; the desk for swaps with its 3 tabs, and an offer placed and taken back; a wallet from 24 words and one from new words; a
 message that comes in while no room is open; a name bought while its room is open and after it was left, and closing meanwhile; money and a message to a name; a site from a folder;
-another program in front of a room; a notice of Windows and the click on it; the icon beside the clock, clicked with the mouse; closing while a payment is on its way; an offer that
+another program in front of a room; a notice of Windows and the click on it; one that has to wait for a film or for the curtain of a room, one that is lost with "Do not disturb" on, one behind which a room stands, and one closed with its X; the icon beside the clock, clicked with the mouse; closing while a payment is on its way; an offer that
 somebody takes, up to the no; from one network to another and back; closing by the menu and by the icon, with a node of the picture's own and without; starting with Windows.
 After every step the program must still run and answer, and what a job should have done is read where it was done: from the node, the list in the room, the clipboard, the page as a
 browser gets it. The wallet's program is ended once in the middle of its work, to see that the picture logs it. Sentences that are drawn are looked for in the memory of the
 program, letter by letter, and then on the screen, by Windows' own reader of pictures.
-Not tried here: a swap after the yes, which needs the other chain; that the 24 words of a new wallet can be seen, since their window is kept out of every photo; the box
+Written down and never red: what is left of the desktop beside an open room, and what becomes of a notice when a room is opened just after it.
+Not tried here: a swap after the yes, which needs the other chain; a click on a notice in the list of Windows, a question or a warning of the desk as a notice, a locked computer (picture/self_test.h tries the rules for them); that the 24 words of a new wallet can be seen, since their window is kept out of every photo; the box
 for the account, "Answer", "Back to the list" and the wheel in a room; the icon's lines for size, place, log and the state of the network. The program uses
 the language, Windows the number format of the other one: a number that is read or written by what Windows says stands out.
 It uses the mouse, the profile, the number format, the Run entry, "Do not disturb" and the place of the program's icon of whoever is signed in, and puts back what it finds. So it runs only on a computer that GitHub lends
@@ -21,6 +22,7 @@ import ctypes.wintypes as w
 import difflib
 import http.server
 import json
+import math
 import os
 import pathlib
 import random
@@ -78,7 +80,7 @@ EACH = ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
 user.EnumChildWindows.argtypes = [w.HWND, EACH, w.LPARAM]
 user.GetClipboardData.argtypes, user.GetClipboardData.restype = [w.UINT], w.HANDLE
 c.kernel.GlobalLock.argtypes, c.kernel.GlobalLock.restype, c.kernel.GlobalUnlock.argtypes = [w.HANDLE], ctypes.c_void_p, [w.HANDLE]
-user.GetForegroundWindow.restype = w.HWND
+user.GetForegroundWindow.restype = user.GetShellWindow.restype = w.HWND
 c.kernel.OpenProcess.argtypes, c.kernel.OpenProcess.restype = [w.DWORD, w.BOOL, w.DWORD], w.HANDLE
 c.kernel.QueryFullProcessImageNameW.argtypes = [w.HANDLE, w.DWORD, w.LPWSTR, ctypes.c_void_p]
 c.kernel.TerminateProcess.argtypes = [w.HANDLE, w.UINT]
@@ -101,14 +103,14 @@ ROOM, WALLET_WINDOW, YES, CLOSING, DESK, DIALOG = 'JJOda', 'JJKasa', 'JJOnay', '
 TITLES = {'tr': ['Kehribar', 'Turkuaz', 'Yeşil', 'Menekşe'], 'en': ['Amber', 'Turquoise', 'Green', 'Violet']}[language]
 
 
-def watch():
+def watch(minutes=38):
     """a program that takes no message any more also stops this one, inside of Windows: that is red too, and not for the runner's time limit to find"""
     begun = time.time()
-    while time.time() - watch.last < 400 and time.time() - begun < 33 * 60:  # the job has 40 minutes: past them the screens and the logs of this run would be lost
+    while time.time() - watch.last < 400 and time.time() - begun < minutes * 60:  # less than its step or job has (windows.yml): cut off there, the screens and the logs of this run would be lost
         time.sleep(5)
     try:
-        if time.time() - begun >= 33 * 60:
-            c.said(False, 'it is done within 33 minutes', f'the time is over in "{trial.now}"')
+        if time.time() - begun >= minutes * 60:
+            c.said(False, f'it is done within {minutes} minutes', f'the time is over in "{trial.now}"')
         else:
             c.said(False, 'something goes on', f'nothing for 400 s in "{trial.now}": a window of the program takes no messages')
         shot()
@@ -129,10 +131,6 @@ c.said, watch.last = said, time.time()
 
 class Red(Exception):
     """the rest of this trial needs what just went wrong"""
-
-
-class Anew(Exception):
-    """a known defect left something that only a new picture takes away: not red, but the rest of this trial is not done"""
 
 
 def wait(good, seconds):
@@ -320,6 +318,12 @@ def clipboard():
         c.kernel.GlobalUnlock(d)
         return t
     finally:
+        user.CloseClipboard()
+
+
+def empty_clipboard():
+    if user.OpenClipboard(None):
+        user.EmptyClipboard()
         user.CloseClipboard()
 
 
@@ -722,9 +726,23 @@ def lines_of(at):
 
 
 def choose(m, i):
-    r = w.RECT()
+    """a line of an open menu, once nothing lies over it: a click on a notice that is just going would not reach the menu"""
+    r, name = w.RECT(), ctypes.create_unicode_buffer(80)
     assert user.GetMenuItemRect(None, m, i, ctypes.byref(r)), ctypes.get_last_error()
-    press_at((r.left + r.right) // 2, (r.top + r.bottom) // 2)
+    at = (r.left + r.right) // 2, (r.top + r.bottom) // 2
+
+    def free():
+        name.value = ''
+        user.GetClassNameW(user.WindowFromPoint(w.POINT(*at)), name, 80)
+        return name.value == c.MENU
+    begun = time.time()
+    if not wait(free, 10):
+        c.said(False, 'a line of the menu can be pressed', f'over it lies {whose(user.GetAncestor(user.WindowFromPoint(w.POINT(*at)), 2))}')
+        shot()
+        raise Red
+    if time.time() - begun > 0.1:
+        print(f'    the line of the menu was free after {time.time() - begun:.1f} s', flush=True)
+    press_at(*at)
 
 
 def icon(p):
@@ -734,20 +752,21 @@ def icon(p):
     return window(p, 'JJTepsi')
 
 
+def point_of(h, n):
+    """a pixel of a line of this colour that takes the mouse now"""
+    width, height = user.GetSystemMetrics(0), user.GetSystemMetrics(1)
+    for r in range(int(70 * height / c.units()) + 8, height // 2 - 4):
+        for a in (12, 25, 38, 51, 64, 77):
+            x, y = width // 2 + int(r * math.cos(math.radians(90 * n + a))), height // 2 + int(r * math.sin(math.radians(90 * n + a)))
+            if user.WindowFromPoint(w.POINT(x, y)) == h:
+                return x, y
+
+
 def room(p, n):
     """the mouse on a line of this colour: its room, by its title"""
-    import math
     h = body(p)
     c.place(h, True)
-    width, height = user.GetSystemMetrics(0), user.GetSystemMetrics(1)
-    first = int(70 * height / c.units()) + 8
-
-    def point():
-        for r in range(first, height // 2 - 4):
-            for a in (12, 25, 38, 51, 64, 77):
-                x, y = width // 2 + int(r * math.cos(math.radians(90 * n + a))), height // 2 + int(r * math.sin(math.radians(90 * n + a)))
-                if user.WindowFromPoint(w.POINT(x, y)) == h:
-                    return x, y
+    point = lambda: point_of(h, n)  # noqa: E731
 
     def click():
         for _ in range(20):
@@ -766,7 +785,7 @@ def arrived(p, o, n):
     control(p, o, MAIN, 'its main button')
     time.sleep(1.2)
     # the room of messages opens at the inbox as long as one is unread
-    tab.at = 1 if n == 1 and text(user.GetDlgItem(o, MAIN)) == {'tr': 'Gelenleri oku', 'en': 'Read received'}[language] else 0
+    tab.at = 1 if n == 1 and text(user.GetDlgItem(o, MAIN)) == {'tr': 'Mesajları oku', 'en': 'Read messages'}[language] else 0
     return o
 
 
@@ -990,12 +1009,12 @@ def beside_a_node(p, node, address, watched):
     gone(p, c.NETWORK)
 
 
-def line_of_the_list(o, down):
-    """the lines are drawn, they are no windows: a click so far below the beginning of the list"""
+def line_of_the_list(o, down, right=80):
+    """the lines are drawn, they are no windows: a click so far below the beginning of the list, and right of it"""
     r = w.RECT()
     user.GetWindowRect(o, ctypes.byref(r))
     s = min((r.right - r.left) / 1920, (r.bottom - r.top) / 1080)
-    press_at(r.left + int((154 + 80) * s), r.top + int((448 + down) * s))
+    press_at(r.left + int((154 + right) * s), r.top + int((448 + down) * s))
 
 
 def copies(p, o, what, lines, address):
@@ -1122,11 +1141,32 @@ def swaps(p, node, mine):
     gone(p, DESK)
 
 
+def password(p, o):
+    """typed where it is asked for: not in the room of messages while they are open"""
+    if user.IsWindowVisible(user.GetDlgItem(o, PASS)):
+        fill(p, o, PASS, PASSWORD, 'password')
+
+
+def stays_open(p, o):
+    step(p, 'the messages stay open: no password is asked for any more', lambda: not user.IsWindowVisible(user.GetDlgItem(o, PASS)), 90)
+    p.stays_open = True  # another picture has nothing open
+
+
+def still_open(p, o, what):
+    c.said(not user.IsWindowVisible(user.GetDlgItem(o, PASS)), f'the messages are still open: {what}')
+
+
 def read_box(p, o):
     tab(p, o, 1, 'inbox')
-    fill(p, o, PASS, PASSWORD, 'password')
-    press(p, o, MAIN, 'read')
     d = user.GetDlgItem(o, PASS)
+    if not user.IsWindowVisible(d):  # the messages are open. The room takes no click until they are read
+        done = lambda: written().count({'tr': 'mesajlar yeniden okundu', 'en': 'messages stay open: read again'}[language])  # noqa: E731
+        before = done()
+        press(p, o, MAIN, 'read')
+        step(p, 'the open messages are read again', lambda: done() > before, 90)
+        return answers(p, 'the inbox')
+    password(p, o)
+    press(p, o, MAIN, 'read')
     step(p, 'the inbox is read, and the password is gone from its field', lambda: text_of(d, 0xE, 0, None) == 0, 90)
     answers(p, 'the inbox')
 
@@ -1138,6 +1178,64 @@ def opened_letter(p, o, what):
     answers(p, 'opening it')
 
 
+def talk_end(o):
+    """how far down, for line_of_the_list, the texts of a conversation go: on a screen of 4:3 much further than on a wide one, and when there are many the newest stands there"""
+    r = w.RECT()
+    user.GetWindowRect(o, ctypes.byref(r))
+    return int((r.bottom - r.top) / min((r.right - r.left) / 1920, (r.bottom - r.top) / 1080)) - 604
+
+
+def texts_of(p, o, right):
+    """the texts of the open conversation on one side, from the top: a click on one copies it, and between two there is a gap where a click copies nothing"""
+    def copied(down):
+        empty_clipboard()
+        line_of_the_list(o, down, right)
+        c.until(p, clipboard, 0.2)
+        return clipboard()
+    seen, last, down = [''], 0, 78
+    while (down := down + 10) < talk_end(o):
+        t = copied(down)
+        if not t and seen[-1]:  # a gap, or an answer that came late: in the middle of a text that would make two of it
+            t = copied(down)
+        new = t != seen[-1]
+        if new:
+            seen.append(t)
+        if t:
+            last = down
+            down += 30 * new  # a text of one line is about 70 high: still inside of it, and the gap below it is not passed over
+        elif last and down - last > 300:
+            break  # below the last one
+    return [t for t in seen if t]
+
+
+def stands_once(p, o, what, t):
+    """a text stands in the open conversation, whoever wrote it, and only there"""
+    def times():
+        seen[:] = texts_of(p, o, 40) + texts_of(p, o, 560)
+        return seen.count(t) == 1
+    seen = []
+    if not c.said(times() or times(), what, str(seen)):
+        raise Red
+
+
+def back_to_list(p, o):
+    for _ in range(5):  # a click while the wallet's program works for the room is lost
+        line_of_the_list(o, talk_end(o) + 26)
+        if c.until(p, lambda: not text(user.GetDlgItem(o, FIELD)), 4):
+            break
+    step(p, 'back in the list the form is not that of the conversation', lambda: not text(user.GetDlgItem(o, FIELD)))
+
+
+def opened_talk(p, o, who, what):
+    """a person in the list of messages is clicked: the form beside the conversation becomes the answer, and the text is drawn"""
+    line_of_the_list(o, 22)
+    step(p, 'opened, the form is the answer to that person', lambda: text(user.GetDlgItem(o, FIELD)) == who)
+    says(p, 'and what was written stands there', what)
+    empty_clipboard()
+    c.said(any(line_of_the_list(o, down, right) or c.until(p, lambda: clipboard() == what, 0.3) for right in (40, 560) for down in range(88, talk_end(o), 30)), 'a click on it copies it', clipboard())
+    answers(p, 'opening it')
+
+
 def letters(p, node, n, mine, count, fields):
     """messages (1) and mail (2): the box is read first, so that the network knows it; then something is sent to oneself and read"""
     o = room(p, n)
@@ -1146,6 +1244,8 @@ def letters(p, node, n, mine, count, fields):
     tab(p, o, 1, 'inbox')
     main_button(p, o, 'the inbox, without the password')
     read_box(p, o)
+    if n == 1:
+        stays_open(p, o)
     before = node.status()[count]
     # the picture counts every eight seconds, and what it has not counted when the box is read stays unread
     counted = lambda: len(re.findall({1: r'(?:okunmamis|inbox:) [1-9]', 2: r'(?:okunmamis|inbox:) .*, [1-9]\d* (?:unread )?mail'}[n], written()))  # noqa: E731
@@ -1153,15 +1253,32 @@ def letters(p, node, n, mine, count, fields):
     tab(p, o, 0, 'write')
     for i, t in enumerate([mine, *fields]):
         fill(p, o, FIELD + i, t, f'field {i + 1}')
-    fill(p, o, PASS, PASSWORD, 'password')
+    if n == 1:
+        still_open(p, o, 'the message goes without the password')
+    password(p, o)
     press(p, o, MAIN, 'send')
     step(p, 'the node has it', lambda: node.status().get(count, 0) > before, 90)
     answers(p, 'after sending')
     step(p, 'the picture has counted it', lambda: counted() > counts, 60)
     read_box(p, o)
+    if n == 1:  # the conversation of the one who was written to has opened by itself
+        c.said(text(user.GetDlgItem(o, FIELD)) == mine and not text(user.GetDlgItem(o, FIELD + 1)), 'the conversation is open, with an empty form')
+        back_to_list(p, o)
     list_has_lines(p, o, 'something stands in the inbox')
-    opened_letter(p, o, fields[-1])
+    if n == 1:
+        opened_talk(p, o, mine, fields[-1])
+    else:
+        opened_letter(p, o, fields[-1])
     leave(p, o)
+
+
+def address_of(sender):
+    return jjnet(record={'parola': '', 'kalan': ['address', '0'], 'sec': {'keystore': str(sender)}}).strip()
+
+
+def room_processes():
+    """what stays open of the wallet program, on this whole computer"""
+    return [x['ProcessId'] for x in processes() if 'msg-room-process' in (x['CommandLine'] or '')]
 
 
 def comes_in(p, node, mine, sender):
@@ -1173,9 +1290,36 @@ def comes_in(p, node, mine, sender):
     step(p, 'one message is unread', lambda: count() == {'tr': '1 yeni', 'en': '1 new'}[language], 60)
     press(p, icon(p), line, 'the line for messages')
     o = arrived(p, window(p, ROOM), 1)
+    if getattr(p, 'stays_open', False):
+        still_open(p, o, 'the room reads by itself')  # a notice would lead to whoever wrote, the icon to the list
+    else:  # the trial that opened them was red, and this picture was started after it
+        read_box(p, o)
+        stays_open(p, o)
+    list_has_lines(p, o, 'it stands in the list')
+    opened_talk(p, o, address_of(sender), 'from outside')
+    fill(p, o, FIELD + 1, 'a draft', 'a draft for that person')
+    back_to_list(p, o)
+    line_of_the_list(o, 126)
+    step(p, 'the next person has a form of their own', lambda: text(user.GetDlgItem(o, FIELD)) == mine and not text(user.GetDlgItem(o, FIELD + 1)))
+    back_to_list(p, o)
+    line_of_the_list(o, 22)
+    step(p, 'and the draft still stands where it was written', lambda: text(user.GetDlgItem(o, FIELD)) == address_of(sender) and text(user.GetDlgItem(o, FIELD + 1)) == 'a draft')
+    box = {'parola': PASSWORD, 'kalan': ['msg-read'], 'sec': {'keystore': str(sender), 'node': f'http://127.0.0.1:{node.port}', 'as': 'lines'}}
+    jjnet(record=box)  # the network knows the mailbox of the other one
+    still_open(p, o, 'the draft goes without the password')
+    press(p, o, MAIN, 'send')  # the draft itself, as it has waited
+    step(p, 'it has gone, and the form is still the answer to that person', lambda: not text(user.GetDlgItem(o, FIELD + 1)) and text(user.GetDlgItem(o, FIELD)) == address_of(sender), 90)
+    c.said('a draft' in jjnet(record=box), 'the other one can read it')
+    stands_once(p, o, 'what was sent stands in the conversation at once', 'a draft')
     read_box(p, o)
-    list_has_lines(p, o, 'something stands in the inbox')
-    opened_letter(p, o, 'from outside')
+    stands_once(p, o, 'read again: its copy is there, and it stands there once', 'a draft')
+    back_to_list(p, o)
+    still_open(p, o, 'before they are closed')
+    c.said(room_processes(), 'a process of the wallet program holds them open')
+    line_of_the_list(o, -24, 580)
+    step(p, 'they are closed with a click: the password is asked for', lambda: user.IsWindowVisible(user.GetDlgItem(o, PASS)))
+    step(p, 'and that process is gone', lambda: not room_processes(), 30)
+    c.said(not lines_there(o), 'and nothing that was read stands there')
     leave(p, o)
     step(p, 'nothing is unread any more', lambda: not count(), 60)
     if 'JJTepsi' in c.windows(p.pid):  # count() opened it; while it is open the program gives no notice, and the next trial waits for one
@@ -1283,11 +1427,17 @@ def do_not_disturb(wanted):
     shot()
     key(0x1B)
     time.sleep(1.5)
+    do_not_disturb.now = now
     return was
 
 
+def surely_disturb(wanted):
+    """the switch can be missed: once more then"""
+    return any(do_not_disturb(wanted) and do_not_disturb.now == wanted for _ in range(2))
+
+
 def holds_nothing_back(p):
-    """a room fills the screen, and Windows shows no notice over it. One that was asked for within half a second after a room had closed never came (Server 2025, twice); 0.6 s after, one came"""
+    """nothing of an earlier trial is in the way of a notice. The program itself waits until its room has gone (waits_until_it_is_seen); one of the trial does not"""
     first = windows_state()
     step(p, 'Windows holds no notice back', lambda: windows_state() in (5, 6), 20)
     print(f'    Windows said {first} at first, now {windows_state()} (2, 3: something fills the screen, 5: nothing is held back, 6: the first hour of a new user; Server 2022 shows notices then too)', flush=True)
@@ -1363,7 +1513,7 @@ def notice(p, node, mine, sender):
     press_the_notice(p, h, send, sentence)
     o = arrived(p, window(p, ROOM), 1)
     read_box(p, o)
-    opened_letter(p, o, 'with a notice')
+    opened_talk(p, o, address_of(sender), 'with a notice')
     leave(p, o)
 
 
@@ -1523,7 +1673,7 @@ def while_it_is_open(p, node, mine, sender):
     o = arrived(p, window(p, ROOM), 1)
     c.said(bool(c.until(p, lambda: not there(), 5)), 'and the notice that was clicked is gone')
     read_box(p, o)
-    opened_letter(p, o, 'while it is open')
+    opened_talk(p, o, address_of(sender), 'while it is open')
     leave(p, o)
 
 
@@ -1535,6 +1685,7 @@ def beside_a_notice(p, node, mine, sender, name, age=0):
 
     def comes():
         step(p, 'no notice is on the screen', lambda: not there(), 40)
+        holds_nothing_back(p)
         from_outside(sender, node, mine, name)
         step(p, 'a notice has come', there, 90)
         now = time.time()
@@ -1583,8 +1734,18 @@ def unread_said():
     return len(re.findall(r'(?:kutu: okunmamis|inbox:) [1-9]', written()))
 
 
+class MOUSE(ctypes.Structure):  # INPUT, with the mouse's part of it
+    _fields_ = [('type', w.DWORD), ('gap', w.DWORD), ('x', w.LONG), ('y', w.LONG), ('data', w.DWORD), ('flags', w.DWORD), ('time', w.DWORD), ('gap2', w.DWORD), ('more', ctypes.c_size_t)]
+
+
+def menus_said():
+    """how many times the program has written that it opens the menu on the picture. It does so before anything else"""
+    return len(re.findall(r'(?:menu acildi: resimde|menu opened: on the picture)', written()))
+
+
 def right_click(p, h, when):
-    """on a pixel of the picture, at this moment. They move, so it is looked at until right before the click: (the moment, whether the picture was under the mouse before and after it)"""
+    """on a pixel of the picture, at this moment. They move, so it is looked at until right before the click: (the moment, whether the picture was under the mouse before and after it, how many menus
+    the program had written down before it). Press and release go in one call: nothing comes between them"""
     at = c.place(h, True)
     user.SetCursorPos(*at)
     on_it = lambda: user.WindowFromPoint(w.POINT(*at)) == h  # noqa: E731
@@ -1596,16 +1757,20 @@ def right_click(p, h, when):
     if not on_it():
         at = c.place(h, True)
         user.SetCursorPos(*at)
-    before, clock = on_it(), time.time()
-    for flag in 0x8, 0x10:
-        user.mouse_event(flag, 0, 0, 0, None)
-    return clock, before and on_it()
+    both = (MOUSE * 2)(MOUSE(flags=0x8), MOUSE(flags=0x10))  # MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP
+    menus, before, clock = menus_said(), on_it(), time.time()
+    assert user.SendInput(2, ctypes.byref(both), ctypes.sizeof(MOUSE)) == 2, ctypes.get_last_error()
+    return clock, before and on_it(), menus
 
 
-def menu_beside(p, clock, hit):
-    """the 5 s after such a click, and 4 s more once the menu is there: (seconds until it was there or None, [(seconds, whether a notice stands there)] at each change). The mouse was on the
-    picture and no menu comes: red. It was not: None, and whoever asked tries again"""
-    opened_, seen = None, []
+def menu_beside(p, clock, hit, menus, lost=[]):
+    """the 5 s after such a click, and 4 s more once the menu is there: (seconds until it was there or None, [(seconds, whether a notice stands there)] at each change). The program has written that
+    it opens the menu, and there is none: red. It has not: the click never came to it, although the picture was under the mouse (2 of 80 on Server 2022, as a notice came; where they went is not known).
+    That is said, and whoever asked tries again; the third in a row is red. The picture was not under the mouse: None too"""
+    at = w.POINT()
+    user.GetCursorPos(ctypes.byref(at))
+    under = lambda: f'under the mouse lies {whose(user.GetAncestor(user.WindowFromPoint(at), 2))}, the keyboard is with {whose(user.GetForegroundWindow())}'  # noqa: E731
+    opened_, seen, first = None, [], under()
     while (now := time.time() - clock) < (5 if opened_ is None else opened_ + 4):
         if opened_ is None and c.MENU in c.windows(p.pid):
             opened_ = round(now, 3)
@@ -1614,11 +1779,25 @@ def menu_beside(p, clock, hit):
             seen.append((round(now, 3), is_))
         time.sleep(0.01)
     if opened_ is None:
-        if not c.said(not hit, 'a right click on the picture opens the menu', f'the picture was under the mouse, and there is none after 5 s; its log: {" / ".join(written().splitlines()[-6:])}'):
+        its_log = f'its log: {" / ".join(written().splitlines()[-6:])}'
+        if menus_said() > menus:
+            c.said(False, 'a right click on the picture opens the menu', f'the program has opened it, and there is none within 5 s; {its_log}')
             shot()
             raise Red
-        print('    the pixel had gone from under the mouse: this one does not count', flush=True)
+        if hit:
+            lost.append(clock)
+            print(f'::warning title=a lost click::a right click on the picture has not come to the program, {len(lost)} in a row. Right after it: {first}. 5 s later: {under()}; {its_log}', flush=True)
+            shot()
+            if len(lost) == 3:
+                c.said(False, 'a right click on the picture comes to the program', 'three in a row did not')
+                raise Red
+        else:
+            print('    the pixel had gone from under the mouse: this one does not count', flush=True)
         esc_held()  # what the desktop has opened instead
+        return opened_, seen
+    lost.clear()
+    if not c.said(menus_said() > menus, '  and the program has written that it opens it', f'its log: {" / ".join(written().splitlines()[-6:])}'):
+        raise Red  # a click that is lost could not be told from a menu that does not open
     return opened_, seen
 
 
@@ -1630,12 +1809,11 @@ def shown_and_taken_back(lines):
 
 
 def as_the_notice_comes(p, node, mine, sender, moments=(0.15, 0.3, 0.6, 0, 0, 0)):
-    """the menu is opened while Windows is still putting the notice there, and a little later. None may stay beside the open menu.
-    There is one known defect, which is counted and not red: a notice that is taken back within about 0.06 s of being shown can stay (Server 2025, 2 of 4 runs, and there a new icon did not help). Which round
-    that is, the program's own log says, not the moment that was wanted. They can all be strict again when the program takes a notice back only once it is really on the screen"""
+    """the menu is opened while Windows is still putting the notice there, and a little later. None may stay beside the open menu. One that was taken back within about 0.06 s of being shown
+    could stay (Server 2025, 2 of 4 runs, and there a new icon did not help), before the program waited until it is really on the screen"""
     if NOT_TRIED:  # this Windows shows none
         return
-    known, strict = [], []  # for each menu that opened: whether the notice stood beside it
+    beside = []  # for each menu that opened: whether the notice stood beside it
 
     def once(after):
         """one message and one menu; False if it does not count"""
@@ -1662,32 +1840,25 @@ def as_the_notice_comes(p, node, mine, sender, moments=(0.15, 0.3, 0.6, 0, 0, 0)
         if not c.said(unread_said() > before, f'the message is there, the menu {after} s after it', '; '.join(failed)):
             raise Red
         t = time.time()
-        clock, hit = right_click(p, h, t + after)
-        opened_, seen = menu_beside(p, clock, hit)
+        clock, *how = right_click(p, h, t + after)
+        opened_, seen = menu_beside(p, clock, *how)
         lines = ' / '.join(written()[begun:].splitlines())
         shown, back = shown_and_taken_back(lines)
         print(f'    clicked {clock - t:.3f} s after the message, the menu was open {opened_} s later; a notice was there: {seen}; its log: {lines}', flush=True)
-        counts = is_known = False
+        counts = False
         if opened_ is not None:
             stood = stands()
             counts = shown is not None or stood  # the menu can be there before the program has asked for the notice: then none comes, and nothing was tried
-            is_known = shown is None or (back is not None and back - shown < 100)
             if not counts:
                 print('    Windows showed no notice in this round: it does not count', flush=True)
-            elif is_known:
-                known.append(stood)
-                print(f'    a round of the known defect: shown after {shown} ms, taken back after {back} ms', flush=True)
-                if stood:
-                    print(f'::warning title=known defect::a notice that was shown after {shown} ms and taken back after {back} ms stays beside the menu', flush=True)
             else:
-                strict.append(stood)
+                beside.append(stood)
                 if not c.said(not stood, f'no notice stays beside the menu that opened {after} s after the message', f'shown after {shown} ms, taken back after {back} ms; the program wrote: {lines}'):
                     shot()
             esc_held()
             gone(p, c.MENU)
         sends.join(30)
-        if not clear_the_screen() and is_known and counts:
-            raise Anew('a notice of the known defect could not be taken off the screen: the rest of "the menu as the notice comes" is left out, and the picture is started anew')
+        clear_the_screen()
         o = room(p, 1)  # read: only then the next message is said again
         read_box(p, o)
         leave(p, o)
@@ -1695,13 +1866,364 @@ def as_the_notice_comes(p, node, mine, sender, moments=(0.15, 0.3, 0.6, 0, 0, 0)
     try:
         for after in moments:
             if not any(once(after) for _ in range(3)):
-                c.said(False, f'the menu {after} s after the message was tried', 'three times the click missed the picture, or Windows showed no notice')
+                c.said(False, f'the menu {after} s after the message was tried', 'three times the click missed the picture or was lost, or Windows showed no notice')
                 raise Red
     finally:
-        print(f'KNOWN {sum(known)} of {len(known)} menus that took the notice back within 0.1 s of its coming had it beside them', flush=True)
-        print(f'    {sum(strict)} of {len(strict)} later menus had it beside them', flush=True)
-    if not c.said(strict, 'at least one of the menus was no round of the known defect') or any(strict):
+        print(f'    {sum(beside)} of {len(beside)} menus had the notice beside them', flush=True)
+    if any(beside):
         raise Red
+
+
+def taken_back_unshown(p, node, mine, sender, times=3):
+    """a notice waits behind one of another program, is not wanted any more, and the next one is given. The program takes it back first, before Windows has shown it. On Server 2022 one that was taken back
+    that early stayed beside the menu (3 of 3 on 26.12.2026). Counted here: how often that was so, and whether anything stays"""
+    if NOT_TRIED:  # this Windows shows none
+        return
+    mail, tried, stayed = {'tr': 'Yeni mail var.', 'en': 'There is new mail.'}[language], 0, 0
+    shown = r'Windows (?:dedi|said) 0'
+
+    def menu(p):
+        h = body(p)
+        for _ in range(3):
+            t = time.time()
+            clock, *how = right_click(p, h, t + 0.3)
+            if menu_beside(p, clock, *how)[0] is not None:
+                return True
+        return False
+    for n in range(times):
+        step(p, 'no notice is on the screen', lambda: not notices_there(), 40)
+        own = subprocess.Popen(['powershell', '-NoProfile', '-Command', OWN.replace('SECONDS', '60')], creationflags=NO_WINDOW)
+        try:
+            step(p, 'a notice of another program stands there', lambda: notices_on_the_screen('A notice of the trial itself', []), 24)
+            begun, before = len(written()), unread_said()
+            from_outside(sender, node, mine, f'waits {n}')
+            step(p, 'a message has come', lambda: unread_said() > before, 90)
+            opened_ = menu(p)
+            esc_held()
+            gone(p, c.MENU)
+            before = unread_said()
+            jjnet(record={'parola': PASSWORD, 'kalan': ['mail-send', mine, f'waits {n}', 'x'], 'sec': {'keystore': str(sender), 'node': f'http://127.0.0.1:{node.port}'}})
+            step(p, 'a mail has come', lambda: unread_said() > before, 90)
+            wait(lambda: re.search('hic gosterilmeden|before it was ever shown', written()[begun:]), 8)
+        finally:
+            own.kill()
+        early = re.search('hic gosterilmeden|before it was ever shown', written()[begun:])
+        counts = opened_ and early and not re.search(shown, written()[begun:][:early.start()])
+        came = bool(wait(lambda: notices_on_the_screen(mail, []), 40))
+        opened_ = menu(p)
+        clear = wait(lambda: not notices_there(), 5)  # the menu is open: none stands beside it
+        print(f'    round {n + 1}: {"counts" if counts else "does not count"}; the mail was {"" if came else "NOT "}seen; Windows said {len(re.findall(shown, written()[begun:]))} times that it shows one; '
+              f'the menu {"has none" if clear else "HAS ONE"} beside it; the program wrote: {" / ".join(written()[begun:].splitlines())}', flush=True)
+        if counts and opened_:
+            tried += 1
+            stayed += not clear
+        if not c.said(clear, 'no notice stays beside the menu after that'):
+            shot()
+        esc_held()
+        gone(p, c.MENU)
+        clear_the_screen()
+        for room_ in (1, 2):
+            o = room(p, room_)
+            read_box(p, o)
+            leave(p, o)
+    print(f'TAKEN BACK BEFORE IT WAS SHOWN, and the next one given: {tried} of {times} rounds, a notice stayed in {stayed}', flush=True)
+
+
+WINDOW = """import tkinter as t
+r = t.Tk(); r.title('a window of this trial'); r.configure(bg='black'); SHAPE; r.mainloop()"""
+SHAPES = dict(film="r.attributes('-fullscreen', True); r.attributes('-topmost', True)", small="r.geometry('240x90+20+20')", pinned="r.title('a window above the others'); r.geometry('240x90+20+200'); r.attributes('-topmost', True)")
+PARTS = """Add-Type -A UIAutomationClient, UIAutomationTypes
+$e = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]HANDLE)
+$e.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | % { $c = $_.Current; $r = $c.BoundingRectangle; "$($c.ControlType.ProgrammaticName)|$($c.AutomationId)|$($c.Name)|$($r.X),$($r.Y),$($r.Width),$($r.Height)" }"""
+
+
+def parts(h):
+    """[(kind, its own name, what it says, its middle)] of what stands in a window of Windows, as a reader of the screen is told it"""
+    out = []
+    for l in subprocess.run(['powershell', '-NoProfile', '-Command', PARTS.replace('HANDLE', str(h))], capture_output=True, text=True, errors='replace', timeout=60, creationflags=NO_WINDOW).stdout.splitlines():
+        kind, id_, name, at = l.rsplit('|', 3) if l.count('|') >= 3 else ('', '', '', '')
+        try:
+            x, y, width, height = map(float, at.split(','))
+            out.append((kind, id_, name, (int(x + width / 2), int(y + height / 2))))
+        except (ValueError, OverflowError):  # it has no place
+            pass
+    return out
+
+
+user.GetDC.argtypes, user.GetDC.restype, user.ReleaseDC.argtypes = [w.HWND], w.HDC, [w.HWND, w.HDC]
+ctypes.windll.gdi32.GetPixel.argtypes, ctypes.windll.gdi32.GetPixel.restype = [w.HDC, ctypes.c_int, ctypes.c_int], w.DWORD
+
+
+def colours():
+    """the screen at 400 points"""
+    dc = user.GetDC(None)
+    try:
+        width, height = user.GetSystemMetrics(0), user.GetSystemMetrics(1)
+        return [ctypes.windll.gdi32.GetPixel(dc, width * (2 * x + 1) // 40, height * (2 * y + 1) // 40) for y in range(20) for x in range(20)]
+    finally:
+        user.ReleaseDC(None, dc)
+
+
+def covered(p):
+    """what the program goes by: its curtain is there, and in front is nothing, the taskbar or the desktop, what else their program shows (a folder is not meant), one that stays above all others, or a window of the picture"""
+    front, shell, pid, name = user.GetForegroundWindow(), w.DWORD(), w.DWORD(), ctypes.create_unicode_buffer(80)
+    if not user.FindWindowW('JJSahne', None):
+        return False
+    if not front:
+        return True
+    user.GetWindowThreadProcessId(user.GetShellWindow(), ctypes.byref(shell))
+    user.GetWindowThreadProcessId(front, ctypes.byref(pid))
+    user.GetClassNameW(front, name, 80)
+    if user.GetWindowLongPtrW(front, -20) & 8:  # GWL_EXSTYLE, WS_EX_TOPMOST
+        return True
+    return pid.value == p.pid or name.value in ('Progman', 'WorkerW', 'Shell_TrayWnd', 'Shell_SecondaryTrayWnd') or pid.value == shell.value and name.value not in ('CabinetWClass', 'ExploreWClass')
+
+
+def out_of_sight(p, o, way):
+    """an open room, and a user who wants to see the desktop. What comes of it is written down and is not red: there is no rule for it yet"""
+    before, same = user.GetForegroundWindow(), lambda: sum(a == b for a, b in zip(colours(), out_of_sight.desktop))  # noqa: E731
+    open_ = same()
+    if way == 'the taskbar':
+        tray = parts(user.FindWindowW('Shell_TrayWnd', None))
+        ours = [x for x in tray if 'Button' in x[0] and x[2].lower().startswith(text(o)[:8].lower())]  # not the icon: its name begins otherwise
+        print(f'    in the taskbar: {ours or [x[2] for x in tray]}', flush=True)
+        if not ours:
+            print('::warning title=not tried::an open room and the taskbar: no button of the room was found there', flush=True)
+            return False
+        press_at(*ours[0][3])
+    else:
+        together(0x5B, dict(D=0x44, M=0x4D)[way[-1]])
+    time.sleep(2.5)
+    curtain, now = user.FindWindowW('JJSahne', None), same()
+    # an open room hides the picture, which was there when the desktop was looked at: some points cannot be the same
+    ends = 'the desktop can be seen' if now > open_ + 200 else 'the curtain covers the desktop' if now <= open_ + 60 else 'not clear'
+    middle_ = user.GetAncestor(user.WindowFromPoint(w.POINT(user.GetSystemMetrics(0) // 2, user.GetSystemMetrics(1) // 2)), 2)
+    print(f'::notice title=an open room and {way}::{ends}: of 400 points {now} are as on the desktop without a room, with the room open {open_} were. The room is {"minimised" if user.IsIconic(o) else "not minimised"} and {"visible" if user.IsWindowVisible(o) else "hidden"}, '
+          f'its curtain {"is there" if curtain and user.IsWindowVisible(curtain) else "is not there"}; in front {whose(before)} before, now {whose(user.GetForegroundWindow())}; in the middle of the screen the mouse would reach {whose(middle_)}', flush=True)
+    shot()
+    return True
+
+
+def back_in_sight(p, o):
+    for _ in range(3):
+        if user.IsIconic(o):
+            user.ShowWindowAsync(o, 9)
+            time.sleep(1)
+        if user.GetForegroundWindow() == o:
+            break
+        alt_tab()
+        time.sleep(1)
+    return c.until(p, lambda: user.GetForegroundWindow() == o and not user.IsIconic(o), 5)
+
+
+def waits_until_it_is_seen(p, node, mine, sender):
+    """Windows ends a notice after some hundredths of a second when a room or a film fills the screen, and says that it was shown. The program waits, or gives it again; and one that the user has closed does not come back"""
+    if NOT_TRIED:  # this Windows shows none
+        return
+    new, open_ = sys.getwindowsversion().build >= 22000, []
+
+    def window_of(shape):
+        open_.append(subprocess.Popen([sys.executable, '-c', WINDOW.replace('SHAPE', SHAPES[shape])], creationflags=NO_WINDOW))
+        h = step(p, f'another program has a window ({shape})', lambda: user.FindWindowW(None, 'a window above the others' if shape == 'pinned' else 'a window of this trial'), 30)
+        time.sleep(1)
+        press_at(*middle(h))
+        if not c.until(p, lambda: user.GetForegroundWindow() == h, 3):
+            alt_tab()
+        step(p, 'it is in front', lambda: user.GetForegroundWindow() == h)
+        return h
+
+    def close_it():
+        while open_:
+            open_[-1].kill()
+            open_.pop().wait()
+
+    def message(t):
+        """where the log stood before it came"""
+        step(p, 'no notice is on the screen', lambda: not notices_there(), 40)
+        begun, before = len(written()), unread_said()
+        from_outside(sender, node, mine, t)
+        step(p, f'a message has come: {t}', lambda: unread_said() > before, 90)
+        return begun
+
+    def shown(begun):
+        return len(re.findall('Windows (?:dedi|said) 0', written()[begun:]))
+
+    def unseen(begun):
+        return len(re.findall('gorulmeden bitti|before anybody saw it', written()[begun:]))
+
+    def none_for(seconds, begun, what):
+        came = c.until(p, lambda: shown(begun) or notices_there(), seconds)
+        c.said(not came, f'{what}: no notice for {seconds} s', f'Windows showed {shown(begun)}; {" / ".join(written()[begun:].splitlines()[-6:])}')
+
+    def it_stands(begun, what):
+        def three_seconds():
+            if not notices_there():
+                return False
+            time.sleep(3)
+            return bool(notices_there())
+        step(p, f'{what}: the notice comes, and stands there', three_seconds, 15)
+        print(f'    Windows showed {shown(begun)}, of which {unseen(begun)} ended before anybody could see them', flush=True)
+
+    def read():
+        o = room(p, 1)
+        read_box(p, o)
+        leave(p, o)
+    try:
+        out_of_sight.desktop = colours()
+        # a film
+        window_of('film')
+        begun = message('during a film')
+        none_for(8, begun, 'a film fills the screen')
+        close_it()
+        it_stands(begun, 'the film is over')
+        c.said(not unseen(begun), 'and that at the first time', str(unseen(begun)))
+        read()
+        # another room is open and minimised: its curtain is there, and the taskbar is in front. Then it is closed
+        o = room(p, 0)
+        user.PostMessageW(o, 0x112, 0xF020, 0)  # WM_SYSCOMMAND, SC_MINIMIZE
+        if c.until(p, lambda: user.IsIconic(o) and covered(p), 5):
+            begun = message('under the curtain')
+            step(p, 'the program knows that the curtain would end its notice', lambda: re.search('bildirim bekliyor: oda 1|a notice waits: a room 1', written()[begun:]))
+            none_for(5, begun, 'under the curtain of a room')
+            user.PostMessageW(o, 0x112, 0xF120, 0)  # SC_RESTORE; and closed before the room itself can say it
+            user.PostMessageW(o, 0x10, 0, 0)  # WM_CLOSE
+            early, late, closing = False, False, time.time()
+            drawn = 0  # so long the curtain took to go: 0.85 s, or nothing if the room was not in front by then
+            while time.time() < closing + 10 and not late:
+                late = bool(shown(begun))  # first the log, then the curtain
+                if user.FindWindowW('JJSahne', None):
+                    early, drawn = early or late, time.time() - closing
+                time.sleep(0.01)
+            gone(p, ROOM)
+            if late and not early and drawn < 0.8:
+                print(f'::warning title=not tried::a notice while a room closes: the curtain went at once, after {drawn:.2f} s', flush=True)
+                it_stands(begun, 'the room has closed')
+            elif late:
+                c.said(not early, 'the room closes: Windows is given the notice only when the curtain has gone')
+                it_stands(begun, 'the room has closed')
+                c.said(not unseen(begun), 'and that at the first time', str(unseen(begun)))
+            else:
+                print(f'::warning title=not tried::a notice while a room closes: the room said it itself. {" / ".join(written()[begun:].splitlines()[-4:])}', flush=True)
+        else:
+            print(f'::warning title=not tried::a notice under the curtain: the room was {"" if user.IsIconic(o) else "not "}minimised, in front {whose(user.GetForegroundWindow())}', flush=True)
+            back_in_sight(p, o)
+            leave(p, o)
+        read()
+        # that room is behind the window of another program: first one that stays above all others, then a plain one
+        window_of('small')
+        h = window_of('pinned')
+        o = room(p, 0)
+        for _ in range(3):
+            if user.GetAncestor(user.WindowFromPoint(w.POINT(*middle(h))), 2) == h:  # a click goes only where this window can be seen, not into the room
+                press_at(*middle(h))
+            else:
+                alt_tab()
+            if c.until(p, lambda: user.GetForegroundWindow() == h, 3):
+                break
+        step(p, 'a window that stays above all others is in front of the room', lambda: user.GetForegroundWindow() == h)
+        begun = message('while the room is behind')
+        none_for(8, begun, 'the room is behind a window that stays above all others')
+        open_[-1].kill()
+        open_.pop().wait()
+
+        def another():  # on Server 2025 Alt+Tab brought the runner's own window once, which an earlier trial had minimised: another program as well
+            f = user.GetForegroundWindow()
+            return f and not covered(p)
+        if not c.until(p, another, 2):
+            alt_tab()
+        step(p, 'a plain window of another program is in front of the room', another)
+        print(f'    in front is {whose(user.GetForegroundWindow())}', flush=True)
+        it_stands(begun, 'the room is behind another program')
+        c.said(not unseen(begun), 'and that at the first time', str(unseen(begun)))
+        close_it()
+        step(p, 'the room is in front again', lambda: back_in_sight(p, o))
+        leave(p, o)
+        read()
+
+        def closed(o):  # however it stands
+            user.PostMessageW(o, 0x10, 0, 0)  # WM_CLOSE
+            gone(p, ROOM)
+        # the desktop with an open room: remarks, none of them red
+        for way in ('the taskbar', 'Windows and M', 'Windows and D'):
+            o = room(p, 0)
+            if out_of_sight(p, o, way):
+                begun, waits = message(f'after {way}'), covered(p)
+                front = whose(user.GetForegroundWindow())
+                came = c.until(p, lambda: shown(begun), 6)
+                print(f'::notice title=a notice after {way}::by its rule the program {"waits" if waits else "gives it"}, and it {"was given" if came else "was not given"} within 6 s, {unseen(begun)} times unseen; in front {front}', flush=True)
+            if way[-1] == 'D':  # all windows back, the picture too
+                together(0x5B, 0x44)
+                time.sleep(1.5)
+            closed(o)
+            read()
+        # a room is opened just after the notice has come: remarks
+        for ms in (100, 300, 1000):
+            begun, h = message(f'a room {ms} ms later'), body(p)
+            c.place(h, True)
+            if not c.until(p, notices_there, 20):
+                print(f'::warning title=not tried::a room {ms} ms after a notice: none came', flush=True)
+                read()
+                continue
+            came, seen_for, curtain, at = time.time(), None, None, None
+            while time.time() < came + ms / 1000 or (not at and time.time() < came + ms / 1000 + 2):  # the pixels move: aimed at until the click
+                if at := point_of(h, 0):
+                    user.SetCursorPos(*at)
+                time.sleep(0.005)
+            for flag in (2, 4):
+                user.mouse_event(flag, 0, 0, 0, None)
+            while time.time() < came + 6 and (curtain is None or seen_for is None) and not (curtain is None and time.time() > came + 4):
+                if curtain is None and user.FindWindowW('JJSahne', None):
+                    curtain = time.time() - came
+                if seen_for is None and not notices_there():
+                    seen_for = time.time() - came
+                time.sleep(0.005)
+            if curtain is None:
+                print(f'::warning title=not tried::a room {ms} ms after a notice: the click missed the picture', flush=True)
+                step(p, 'the notice goes', lambda: not notices_there(), 40)
+                read()
+                continue
+            o = arrived(p, window(p, ROOM), 0)
+            print(f'::notice title=a room {ms} ms after a notice::its curtain came {curtain * 1000:.0f} ms after the notice was seen; the notice was there for {"more than 6 s" if seen_for is None else f"{seen_for * 1000:.0f} ms"}; the program: {" / ".join(re.findall("(?:Windows dedi|Windows said) .*", written()[begun:]))}; counted as unseen: {unseen(begun)}', flush=True)
+            before = shown(begun)
+            leave(p, o)
+            print(f'    after the room was left it {"came again" if c.until(p, lambda: shown(begun) > before, 10) else "did not come again within 10 s"}; {" / ".join(written()[begun:].splitlines()[-6:])}', flush=True)
+            read()
+        if new:  # nothing tells the program that Windows is not to disturb: the notice is lost, and owed
+            on = False
+            try:
+                if on := surely_disturb('on'):
+                    begun = message('do not disturb')
+                    step(p, 'Windows has ended the notice before anybody could see it, and the program knows', lambda: unseen(begun), 20)
+            finally:
+                off = surely_disturb('off')
+            step(p, 'do not disturb is off again', lambda: off, 1)  # what follows needs notices
+            if on:
+                if shown(begun) <= unseen(begun):  # not yet given again by the clock, after 30 s
+                    menu_once(p)
+                it_stands(begun, 'the user is back and has opened the menu')
+                read()
+            else:
+                print('::warning title=not tried::a notice with do not disturb: it could not be switched on, twice', flush=True)
+        # closed with its X
+        parts(user.FindWindowW('Shell_TrayWnd', None))  # the first time takes seconds, and a notice lives for five
+        for n in range(3):
+            begun = message(f'closed by hand {n}')
+            h = step(p, 'its notice is there', notices_there, 20)[0]
+            cross = [at for kind, id_, name, at in parts(h) if 'Button' in kind and ('dismiss' in id_.lower() or any(x in name.lower() for x in ('close', 'dismiss', 'move this')))]
+            if cross and h in notices_there():
+                break
+            print(f'    the notice had gone before its X was found: {cross}', flush=True)
+            read()
+        else:
+            print('::warning title=not tried::the X of a notice was not found in time, three times', flush=True)
+            return
+        press_at(*cross[0])
+        step(p, 'a click on its X: it goes', lambda: not notices_there(), 5)
+        time.sleep(33)  # one that is owed comes after 30 s
+        c.said(shown(begun) == 1 and not unseen(begun), 'and it does not come again', f'shown {shown(begun)}, unseen {unseen(begun)}: {" / ".join(written()[begun:].splitlines()[-6:])}')
+        read()
+    finally:
+        close_it()
 
 
 def keyboard_with_a_notice(p, click=False):
@@ -1761,6 +2283,67 @@ def owner(node, name):
     return ask(node.port, '/name/' + name).get('sahip')
 
 
+# what stands on the page of a purchase while it goes on: its steps, each in the words for "still to come", "at work" or "done", and below the one that is at work how far it is
+WAITS, PASSES, WRITES = {'tr': (('Ön kayıt gönderildi', 'Bir bloğa girmesi bekleniyor', 'İsim ağa açıklanıyor', 'Ağ ismi sana yazıyor'),
+                                ('Ön kayıt gönderildi', '{} / 3 blok geçti, ismin bu sırada gizli', 'İsim ağa açıklanıyor', 'Ağ ismi sana yazıyor'),
+                                ('Ön kayıt gönderildi', 'Ağ ön kaydı bekletti', 'İsim ağa açıklandı', 'Bir sonraki blokta görünür')),
+                         'en': (('First step sent', 'Waiting for it to get into a block', 'The name is told to the network', 'The network writes the name to you'),
+                                ('First step sent', '{} of 3 blocks have passed; your name stays hidden meanwhile', 'The name is told to the network', 'The network writes the name to you'),
+                                ('First step sent', 'The first step has waited long enough', 'The name was told to the network', 'It shows with the next block'))}[language]
+
+
+def step_stands(p, what, name, lines):
+    """the page of a purchase, as it can be read on the screen. Its lines are drawn anew all the time and are in the memory only for that moment, so that is not looked at. The node mines nothing meanwhile: it stands still"""
+    whole, seen = '\n'.join(({'tr': '{} alınıyor', 'en': 'Buying {}'}[language].format(name + '.jj'), *lines)), []
+    step(p, what, lambda: readable(whole, seen) or time.sleep(0.5), 60)
+
+
+def says_blocks(passed):
+    """how many blocks have passed, by the digit alone: for the reader of whole sentences 0 of 3 and 1 of 3 are as good as the same. It stands still meanwhile"""
+    wanted, read = {'tr': r'(\d)\s*/\s*3\s*bl', 'en': r'(\d)\s*of\s*3\s*bl'}[language], []
+    for turned in (False, True):
+        read += [n for x in on_screen(turned=turned) for n in re.findall(wanted, x)]
+        if str(passed) in read:
+            break
+    if not read:
+        print(f'::warning title=not tried::that the page counts {passed} of 3 blocks: no reading of the screen has that digit', flush=True)
+        return
+    c.said(str(passed) in read, f'and it says {passed} of 3', f'{read}')
+
+
+def one_block(node, most=1):
+    """lets the node find a block, and stops it again. It can find more before it hears that: how many came"""
+    before = node.height()
+    node.mines(True)
+    try:
+        assert wait(lambda: node.height() >= before + most, 90), 'the node finds no block'
+    finally:
+        node.mines(False)
+    return node.height() - before
+
+
+def buy_step_by_step(p, o, node, name):
+    """every step that waits for the network is held there until it was read: the node mines only from one to the next. The two others, sending the first step and telling the name, wait for nothing; they are seen as done in the next one"""
+    node.mines(False)
+    try:
+        buy(p, o, name)
+        step_stands(p, 'the first step is sent, and waits for a block', name, WAITS)
+        passed = one_block(node)
+        if passed < 3:  # with the third the name is told
+            step_stands(p, 'some of the blocks have passed', name, [x.format(passed) for x in PASSES])
+            says_blocks(passed)
+            one_block(node, 3 - passed)
+        else:
+            print(f'::warning title=not tried::the page of a purchase while its blocks pass: {passed} came at once, and the waiting was over before it could be read', flush=True)
+        if owner(node, name):
+            print('::warning title=not tried::the page of a purchase while the name is told: it was in a block before that could be read', flush=True)
+        else:
+            step_stands(p, 'the name is told, and waits for the next block', name, WRITES)
+            c.said(not owner(node, name) and purchases(0) == 0, 'until then it is not ours, and the purchase goes on', f'{owner(node, name)}, {purchases(0)}')
+    finally:
+        node.mines(True)
+
+
 def buy(p, o, name):
     fill(p, o, FIELD, name, 'name')
     fill(p, o, PASS, PASSWORD, 'password')
@@ -1779,7 +2362,8 @@ def bought(p, node, name, count):
 
 
 def told(p, name):
-    says(p, 'the room says so', *{'tr': (f'{name}.jj için kayıt gönderildi',), 'en': (f'The registration of {name}.jj was sent',)}[language])
+    says(p, 'the room says so', {'tr': f'{name}.jj artık senin. Bir yıl boyunca cüzdanının, mesajının, mailinin ve sayfanın adresi bu. Birkaç blok sonra kesinleşir.',
+                                 'en': f'{name}.jj is yours now. For one year it is the address of your wallet, your messages, your mail and your page. That is final after a few blocks.'}[language])
 
 
 def bought_meanwhile(p, node, mine):
@@ -1819,6 +2403,8 @@ def bought_meanwhile(p, node, mine):
     told(p, MEANWHILE)
     if not NOT_TRIED:  # taken back as the room opened. One that stays lies over the window of the icon in every trial after this one (Server 2022, five runs)
         step(p, 'the notice about it has gone', lambda: not notices_there(), 8)
+    press(p, o, MAIN, 'OK')
+    control(p, o, FIELD, 'the field for a name, there again')
     list_has_lines(p, o, 'its list has lines')
     since = len(written())
     leave(p, o)
@@ -1843,6 +2429,7 @@ def breaks_down(p, node):
     node.mines(False)
     try:
         buy(p, o, 'trial-three')
+        step_stands(p, 'its first step is sent', 'trial-three', WAITS)
 
         def ours():
             return {x['ProcessId'] for x in processes() if x['ParentProcessId'] == p.pid and x['ExecutablePath'] and os.path.normcase(os.path.realpath(x['ExecutablePath'])) == os.path.normcase(exe)}
@@ -1860,10 +2447,32 @@ def breaks_down(p, node):
         step(p, 'the log says that it did not end by itself', lambda: re.search(rf'(?:kendi bitmedi, cikis kodu|did not end by itself, exit code) 0x{BROKEN:08x}\b', written()))
         step(p, 'and that the purchase ended so', lambda: purchases(BROKEN) == 1)
         answers(p, 'after that')
+        says(p, 'the room says that the deposit is locked, and how the purchase is finished', {
+            'tr': 'İsim için ayırdığın depozito kilitli duruyor. Aynı ismi yeniden al: ikinci bir depozito olmadan biter.',
+            'en': 'The deposit you set aside for the name is locked. Register the same name again: it is finished without a second deposit.'}[language])
         c.said(not owner(node, 'trial-three'), 'the name is not bought')
     finally:
         node.mines(True)
+    # and so it is: with the same name, the password, and no other question. Left as it was, every picture after this one would say at its start that a purchase was cut off
+    ended_well = purchases(0)
+    press(p, o, MAIN, 'OK')
+    fill(p, o, FIELD, 'trial-three', 'name')
+    step(p, 'the button goes on with the purchase', lambda: text(user.GetDlgItem(o, MAIN)) == {'tr': 'Kaldığı yerden sürdür', 'en': 'Continue the purchase'}[language], 60)
+    fill(p, o, PASS, PASSWORD, 'password')
+    press(p, o, MAIN, 'go on')
+    by_block(p, node, 'trial-three is ours', lambda: owner(node, 'trial-three'), 60, 180)
+    step(p, 'and the program that finished it ended well', lambda: purchases(0) == ended_well + 1, 60)
+    told(p, 'trial-three')
+    press(p, o, MAIN, 'OK')
+    control(p, o, FIELD, 'the field for a name, there again')
     leave(p, o)
+
+
+def own_form(p, o):
+    """the form of the list. While the messages are open the room can have led to the newest one that is not read"""
+    tab(p, o, 0, 'write')
+    if user.GetWindowLongW(user.GetDlgItem(o, FIELD), -16) & 0x800:  # GWL_STYLE, ES_READONLY
+        back_to_list(p, o)
 
 
 def to_a_name(p, node, mine, other):
@@ -1882,21 +2491,21 @@ def to_a_name(p, node, mine, other):
     leave(p, o)
     o, count = room(p, 1), lambda: node.status().get('zarf')
     before = count()
-    tab(p, o, 0, 'write')
+    own_form(p, o)
     for i, t in enumerate((MEANWHILE, 'to a name')):
         fill(p, o, FIELD + i, t, f'field {i + 1}')
-    fill(p, o, PASS, PASSWORD, 'password')
+    password(p, o)
     press(p, o, MAIN, 'send')
     says(p, 'it shows whose name that is', {'tr': f'{MEANWHILE} şu adres:\n', 'en': f'{MEANWHILE} is this address:\n'}[language] + mine)
     step(p, 'and asks for the password again', lambda: text_of(user.GetDlgItem(o, PASS), 0xE, 0, None) == 0)
     time.sleep(4)
     c.said(count() == before, 'nothing was sent yet', f'{before} {count()}')
-    fill(p, o, PASS, PASSWORD, 'password')
+    password(p, o)
     press(p, o, MAIN, 'send')
     step(p, 'the node has it', lambda: (count() or 0) > before, 90)
     read_box(p, o)
     list_has_lines(p, o, 'something stands in the inbox')
-    opened_letter(p, o, 'to a name')
+    opened_talk(p, o, mine, 'to a name')
     c.said(count() == before + 1, 'exactly one message was sent', f'{before} {count()}')
     leave(p, o)
 
@@ -1937,11 +2546,13 @@ def violet(p, node, mine, other):
     name = NAME
     main_button(p, o, 'a name, with nothing typed')
     c.said(not lines_there(o), 'there is no name yet')
-    buy(p, o, name)
+    buy_step_by_step(p, o, node, name)
     bought(p, node, name, 1)
     first = owner(node, name)
     told(p, name)
     list_has_lines(p, o, 'the name comes into the list by itself')
+    press(p, o, MAIN, 'OK')
+    control(p, o, FIELD, 'the field for a name, there again')
     by_name, by_address = (f'{x}.localhost:{node.port + 10}' for x in (f'{name}.jj', mine))
     # a folder is a site, with the number of its files; a page that was typed (None) is called a page
     online = lambda files: says(p, 'and the program that published it ended well', {  # noqa: E731
@@ -2012,9 +2623,15 @@ BROWSERS = 'msedge.exe', 'chrome.exe', 'firefox.exe', 'iexplore.exe'
 
 
 def processes():
-    r = subprocess.run(['powershell', '-NoProfile', '-Command', "[Console]::OutputEncoding=[Text.Encoding]::UTF8;ConvertTo-Json -Compress @(Get-CimInstance Win32_Process | "
-                        'select ProcessId,ParentProcessId,Name,ExecutablePath,CommandLine)'], capture_output=True, timeout=60, creationflags=NO_WINDOW)
-    return json.loads(r.stdout or b'[]')
+    """a list that could not be read is no empty one: whoever asks whether something is gone would hear yes"""
+    for _ in range(3):
+        r = subprocess.run(['powershell', '-NoProfile', '-Command', "[Console]::OutputEncoding=[Text.Encoding]::UTF8;ConvertTo-Json -Compress @(Get-CimInstance Win32_Process | "
+                            'select ProcessId,ParentProcessId,Name,ExecutablePath,CommandLine)'], capture_output=True, timeout=60, creationflags=NO_WINDOW)
+        found = json.loads(r.stdout or b'[]') if not r.returncode else []
+        if any(x['ProcessId'] == os.getpid() for x in found):
+            return found
+        time.sleep(1)
+    raise RuntimeError(f'the list of processes could not be read: {r.returncode}, {len(found)} of them, {r.stderr[-300:]}')
 
 
 def programs():
@@ -2155,6 +2772,34 @@ def closing(node, keystore):
         if runs():
             jjnet('stop', '--data', own, '--port', port, good=False)
         setting('baslattigim', None)
+
+
+def closing_beside_a_notice(node, mine, sender):
+    """a program that ends while its notice stands there takes it along. On Server 2025 it stayed, over the menu of every program that came after, and none of them could take it away"""
+    if NOT_TRIED:  # this Windows shows none
+        return
+    for n, age in enumerate((None, None, 0, 0, 0.3, 2)):  # None: the program has only just given it to Windows, and it is not on the screen yet
+        p = picture('--ag', node.port)
+        step(p, 'no notice is on the screen', lambda: not notices_there(), 40)
+        holds_nothing_back(p)
+        before = unread_said()
+        from_outside(sender, node, mine, f'and then it closes {n}')
+        if age is None:
+            end = time.time() + 90
+            while unread_said() == before and time.time() < end:
+                time.sleep(0.005)
+            c.said(unread_said() > before, 'the program has asked for a notice')
+        else:
+            step(p, 'a notice has come', notices_there, 90)
+            time.sleep(age)
+        there = bool(notices_there())
+        user.PostMessageW(main_window(p), 0x10, 0, 0)  # WM_CLOSE, as taskkill sends it: the menu and the window of the icon would take the notice back before
+        ended(p, 'told to close as the notice was given' if age is None else f'told to close {age} s after the notice came')
+        print(f'    a notice was on the screen when it was told: {there}; its log: {" / ".join(written().splitlines()[-5:])}', flush=True)
+        c.said(wait(lambda: not notices_there(), 1) and not wait(notices_there, 2), 'and its notice has gone with it', f'windows of Windows: {core_windows()}')
+        if notices_there():
+            shot()
+            clear_the_screen()
 
 
 class Gate:
@@ -2368,7 +3013,21 @@ def menu_watched(p):
     return lines
 
 
+def off_the_notice(p):
+    """a notice that comes while no other window is open gets the keyboard, and Windows gives it to no program then: one that is taken back can stay. A user has clicked somewhere before; here it is a click
+    on the empty desktop. What the menu does while a notice has the keyboard is tried by keyboard_with_a_notice"""
+    if user.GetForegroundWindow() not in notices_there():
+        return
+    at = user.GetSystemMetrics(0) - 40, 40
+    under = whose(user.GetAncestor(user.WindowFromPoint(w.POINT(*at)), 2))
+    press_at(*at)
+    c.until(p, lambda: user.GetForegroundWindow() not in notices_there(), 3)
+    print(f'    a notice had the keyboard; after a click on {under} it is with {whose(user.GetForegroundWindow())}', flush=True)
+
+
 def menu_once(p, tell=False):
+    if not tell:
+        off_the_notice(p)
     lines = menu_watched(p)
     held = esc_held()
     try:
@@ -2450,8 +3109,6 @@ def trial(what, f, *args):
         return True
     except Red:
         pass
-    except Anew as e:
-        print(f'::warning title=known defect::{e}', flush=True)
     except (Exception, SystemExit):  # the trial itself broke, or the mouse found nothing (clicks.py): red too
         c.said(False, what, traceback.format_exc()[-1500:])
         shot()
@@ -2472,8 +3129,8 @@ def how_often(p, node, mine, sender, times=3):
         from_outside(sender, node, mine, f'number {n}')
         step(p, f'notice {n} has come', notices_there, 90)
         came = time.time()
-        clock, hit = right_click(p, body(p), came + 0.5)
-        opened_, seen = menu_beside(p, clock, hit)
+        clock, *how = right_click(p, body(p), came + 0.5)
+        opened_, seen = menu_beside(p, clock, *how)
         if opened_ is not None:
             at_two = [is_ for t, is_ in seen if t <= opened_ + 2][-1]
             if at_two:
@@ -2493,7 +3150,7 @@ def how_often(p, node, mine, sender, times=3):
         return opened_ is not None
     for n in range(1, times + 1):
         if not any(once(n) for _ in range(3)):
-            c.said(False, f'menu {n} was opened', 'three times the click missed the picture')
+            c.said(False, f'menu {n} was opened', 'three times the click missed the picture or was lost')
             raise Red
     if not c.said(not stayed and not late, 'no notice stays beside the menu', f'of {times}, after 2 s: {stayed}; after 4 s, by its window or on the screen: {late}'):
         raise Red
@@ -2512,9 +3169,11 @@ def rooms(node, words, keystore, mine, other, sender, watched):
                                ('a notice of Windows', notice, node, mine, sender), ('the icon itself', the_icon),
                                ('the menu beside a notice', beside_a_notice, node, mine, sender, c.MENU), ('the menu beside a notice that stands there for 2 s', beside_a_notice, node, mine, sender, c.MENU, 2),
                                ('the window of the icon beside a notice', beside_a_notice, node, mine, sender, 'JJTepsi'), ('a message while the window of the icon is open', while_it_is_open, node, mine, sender),
-                               ('the menu as the notice comes', as_the_notice_comes, node, mine, sender), (FIRST, beside_a_notice, node, mine, sender, c.MENU),
+                               ('the menu as the notice comes', as_the_notice_comes, node, mine, sender), ('one is taken back before it was shown', taken_back_unshown, node, mine, sender),
+                               (FIRST, beside_a_notice, node, mine, sender, c.MENU),
                                ('the menu beside three notices', how_often, node, mine, sender),
                                ('the menu while a notice has the keyboard', keyboard_with_a_notice), ('a click beside that menu', keyboard_with_a_notice, True),
+                               ('a notice waits until it is seen', waits_until_it_is_seen, node, mine, sender),
                                ('violet', violet, node, mine, other),
                                ('a name is bought meanwhile', bought_meanwhile, node, mine),
                                ('a purchase breaks down', breaks_down, node), ('to a name', to_a_name, node, mine, other), ('behind another program', behind)):
@@ -2661,7 +3320,7 @@ def all_trials():
             assert time.time() < end, 'the node finds no blocks'
             time.sleep(0.3)
         node.mines(True, mine)
-        for what, f, *more in (('the rooms', rooms, words, keystore, mine, other, sender, watched), ('another network', another_network), ('closing', closing, keystore),
+        for what, f, *more in (('the rooms', rooms, words, keystore, mine, other, sender, watched), ('another network', another_network), ('closing', closing, keystore), ('closing beside a notice', closing_beside_a_notice, mine, sender),
                               ('closing during a payment', closing_while_paying, other), ('an offer is taken', offer_taken, mine, other, sender), ('start with Windows', with_windows)):
             went = trial(what, f, node, *more)
             close_all()

@@ -59,3 +59,11 @@ Fuzzing, mutation testing, and the long finality checks run on a schedule rather
 2. Keep changes minimal and scoped to a single issue.
 3. Run the relevant checks above before opening a PR.
 4. Add or update tests and docs for behavior changes.
+5. Say in the text of the pull request:
+   - what was wrong or missing, and what is different now, in plain sentences; for an issue, its number;
+   - which checks you ran, on which system, with the last lines of their output. If you did not run one, say so and why;
+   - for a changed behaviour, which test fails without the change.
+6. In a document, copy every command, option, path and message from the tree and try the command. Do not describe what the program does not do yet.
+7. A security problem does not belong in a pull request: [SECURITY.md](SECURITY.md).
+
+The checks `build-and-test`, `end-to-end`, `arm64` and `windows` have to be green before a pull request is merged. For contributors from outside they start only when the maintainer has allowed them.

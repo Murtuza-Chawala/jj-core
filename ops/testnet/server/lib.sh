@@ -50,6 +50,10 @@ read_conf() {                               # read_conf <file>: every value is c
     is MINING_RATE "$(conf MINING_RATE)" '[1-9][0-9]{0,5}'
   else
     is PROBE_NODES "$(conf PROBE_NODES)" 'http://[A-Za-z0-9.-]+:[0-9]+(,http://[A-Za-z0-9.-]+:[0-9]+)*'
+    if grep -q '^PROBE_OWN=' "$CONF_READ"; then
+      is PROBE_OWN "$(conf PROBE_OWN)" '[1-9][0-9]?'
+      [ "$(conf PROBE_OWN)" -le "$(conf PROBE_NODES | tr ',' '\n' | grep -c .)" ] || die "$CONF_READ: PROBE_OWN is more than there are nodes in PROBE_NODES"
+    fi
     is PROBE_INTERVAL "$(conf PROBE_INTERVAL)" '[1-9][0-9]{1,4}'
   fi
 }

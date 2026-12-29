@@ -12,7 +12,7 @@ consensus rules, the node, the wallet and the end-to-end tests.
   that make blocks final are nodes run by the author, so a final then means that the author's nodes voted for it. Membership goes
   by rule: a node that serves well and, once the network asks for a bond, puts it up becomes a member, whoever runs it ([`THREAT_MODEL.md`](THREAT_MODEL.md), "Finality v2").
 - A public test network is being prepared: [`docs/TESTNET.md`](docs/TESTNET.md). It does not run yet.
-- The code runs on Windows and Linux.
+- The code runs on 64-bit Windows and Linux (x86-64), and on 64-bit ARM Linux.
 - Some field names are Turkish, because the project started in Turkish and existing data
   is signed over those names. Each one is listed with its meaning in [`src/wire.rs`](src/wire.rs) and
   [`PROTOCOL.md`](PROTOCOL.md). Everything else is in English.
@@ -39,15 +39,19 @@ consensus rules, the node, the wallet and the end-to-end tests.
 | `src/prober.rs` | Probes nodes for the services they claim to provide and writes the results to the chain. |
 | `src/setup.rs`, `assets/setup` | First run: the setup page on 127.0.0.1 and the same questions in the terminal. |
 | `src/own_console.rs` | Started by double-click on Windows: keeps the window open after an error until a key is pressed. |
-| `src/double_click.rs` | What a double-click does: the setup, or the node it made before. |
+| `src/double_click.rs` | What a double-click does in a build without the desktop program: the setup, or the node it made before. With it, a double-click opens `picture/`. |
 | `src/own_folders.rs` | Which node folders the setup made on this computer, and about which ones the user was asked, each with the digest of what decides what its node does. Any other folder, and one that has changed, is started by nothing without a question. |
 | `src/join.rs`, `src/pin.rs`, `src/sshsig.rs` | The list of known networks (`assets/networks.json`, none open today), signed checkpoints, and the rule that a chain without the checkpoint block is never followed. |
 | `src/supervisor.rs` | Keeps a node and its helper jobs running. |
 | `src/wire.rs` | Every fixed protocol name, with its English meaning. |
-| `src/bin/` | `jjnet` (node and wallet in one program) and small tools. |
+| `src/bin/` | `jjnet` (node and wallet in one program) and small tools, such as `verify-chain`, which checks a chain file from its first block without a node. |
+| `metrics-page.html`, `bridge-page.html`, `gateway.js` | What a node serves to a browser: the numbers of the network, the page that binds a name of another network, and the script by which a published page asks the wallet. |
 | `picture/` | The desktop program for 64-bit Windows (x86-64), in C++, built into `jjnet.exe` and opened with `jjnet picture` or a double-click: [`picture/README.md`](picture/README.md). |
 | `docs/SPECIFICATION.md` | The consensus rules in words, with test vectors in `tests/vectors/spec`. |
 | `tests/` | Rust tests and the end-to-end suites (`tests/e2e`, Node.js). |
+| `fuzz/` | Fuzz targets, a workspace of its own ([`docs/LONG-RUNS.md`](docs/LONG-RUNS.md)). |
+| `scripts/` | The recovery drill and the check of a data directory, the reproducible build, the check of the RandomX sources. |
+| `ops/testnet` | For the machines of a test network: rules, server scripts, containers, a table with alarms ([`docs/TESTNET.md`](docs/TESTNET.md)). |
 | `third_party/RandomX` | RandomX by tevador, BSD-3-Clause, built from source. |
 
 ## Build
@@ -84,7 +88,9 @@ jjnet node --port 7801 --data ./node1 --network devnet-1 --block-time 60
   A program on the same computer can start and stop it while the node runs (`POST /mine`, PROTOCOL.md); the node keeps that choice in `join.json`,
   and an option on the command line still wins. An address that is not a JJ address stops the start.
 - `--mining-thread <n>` sets how many threads mine (1; a node made by the setup starts with half the cores), always at the lowest priority.
-  `--mine-only-idle 1` mines only while nobody uses mouse or keyboard (Windows).
+  `--mine-only-idle 1` mines only while nobody uses mouse or keyboard. `--mine-low-priority 1` goes on at a quarter of the speed meanwhile. Both work on Windows only.
+- `--stratum 1` lets a miner such as xmrig work for the node, once the chain's rules have RandomX (`randomxHeight`): it listens on `127.0.0.1`, at `--port + 20` or at the port given instead of `1`, and only this computer reaches it.
+  The miner's user name is the JJ address that the rewards go to. `--mining-thread 0` leaves the mining to it alone. It gets work with `--mine 0` too, but none while mining waits (next point).
 - At its start, and after the computer slept for more than 500 block times, a node whose newest block is older than that does not mine until it has newer blocks or a peer names a block that it has. The log says
   `MINING WAITS`. This keeps it from staying alone on a chain of its own. Without an answering peer the wait has no end: look for a peer that runs (`--peers`), or, only if the others do not come back, start it with
   `--mine-alone 1`. A node that knows no other node mines at once and does not need that option. To keep it in the folder, stop the node, write `"mine-alone": "1"` under `node` in its `join.json`, and confirm the folder
@@ -92,6 +98,8 @@ jjnet node --port 7801 --data ./node1 --network devnet-1 --block-time 60
 - `--offers 0`: the node carries no offers (PROTOCOL.md, "Offers"). It takes blocks with swaps like any other. To keep it in the folder, write `"offers": "0"` as above.
 - `jjnet folder --data <dir>` says what the node in a folder will do when it is started (network, whether it mines, for whom, with whom it speaks, and how many blocks of a chain it brings along), as one line of JSON. It starts nothing. `digest` is of all that decides this; `jjnet folder-yes <dir> <digest>` writes down that somebody was shown it and said yes, and refuses if the folder is another by then. It also refuses a folder with more in it than `rules.json`, `join.json` and `zincir.jsonl`: the other files are a node's own (`more` names them), and a folder from somebody else must not bring them. `own` behind the digest says that it is your own node. A node in a folder of somebody else belongs started with `--check-entry 1`: then the rules and the checkpoint are checked as at a first start, and a checkpoint or `fromGenesis` in the folder's own `join.json` counts for nothing. With this option the node starts only in a folder that is in the list as it is now.
 - `jjnet stop --data <dir>` ends a node. One that `jjnet supervisor` keeps running is ended with `jjnet supervisor stop`.
+- `jjnet supervisor` starts the node and starts it again when it ends or no longer answers, and copies its data once a day (the last 7 days are kept). `status` shows how it goes, `backup` makes today's copy now.
+  Its jobs are in `bekci.json` (PROTOCOL.md, "Supervisor config"); without that file there is one, `jjnet mine`. Backups: [`docs/UPGRADING.md`](docs/UPGRADING.md).
 - More nodes join with `--peers http://127.0.0.1:7801`, the same `--network`, and the network's rules: either a copy of
   `rules.json` in the new data directory, or `--rules-hash <hash>`, which takes exactly that file from a peer. The first node
   prints the hash at start and shows it in `/status` as `rulesHash`. With neither, a joining node does not start. Get the hash
@@ -184,7 +192,21 @@ jjnet node --port 7801 --data ./node1 --network devnet-1 --block-time 60
   when they are needed, so do not edit or replace that file while the node runs. A block that cannot be read back (a bad disk) is not served: one
   `WARNING: CANNOT READ BACK`, and `diskWarnings`. A data directory with a chain but without `rules.json` does not start
   either, unless `--rules-hash` and a peer bring the file back. All cases: [`docs/UPGRADING.md`](docs/UPGRADING.md), "Recovery drill".
-- The HTTP API is on `--port`. The site gateway is on `--port + 10`, at `http://<name>.jj.localhost:<port+10>/`.
+- Pages of a node, for a browser on the same computer:
+
+  | Address | What it shows |
+  |---|---|
+  | `http://127.0.0.1:<port>/metrics` | The numbers of the network: chain, use, the last 14 days, the latest blocks. For programs: `/metrics.json`. Both are on the public port too. |
+  | `http://<name>.jj.localhost:<port+10>/` | A published site, at an address of its own. |
+  | `http://127.0.0.1:<port>/s/<name>/` | The same site for a browser or tool that does not know `.localhost` names. It runs in a sandbox there and cannot ask the wallet for anything. |
+  | `http://127.0.0.1:<port>/bridge` | Binds a name of another network (ENS, Base, Kaia, Unstoppable Domains, Solana) to a JJ address. The other wallet only signs a text. |
+
+  The name bridge is off, and the node asks no other network, until it is told whom to ask: `--eth-rpc`, `--polygon-rpc`, `--base-rpc`, `--kaia-rpc`, `--sol-rpc`, each with one or more endpoints
+  separated by commas. More than half of them have to agree; a single one decides alone, and the node warns of that.
+- `--public-port <port>` opens the node to others: on this port it answers only what other nodes and readers need, everything else with 403. [`docs/JOINING.md`](docs/JOINING.md) and
+  [`docs/TESTNET-JOIN.md`](docs/TESTNET-JOIN.md) say what to open and what not.
+- `--faucet 1` is for tests on one computer: `POST /pay` then sends the node's own JJ to whoever asks, any amount. The public port never has it. It is not a faucet for a network ([`docs/TESTNET.md`](docs/TESTNET.md), "Faucet").
+- The HTTP API is on `--port`. The site gateway is on `--port + 10`.
   Web pages cannot use the API to change anything: a `POST` with an `Origin` or `Referer` header is refused (except `/bind` from the node's
   own `/bridge` page), and a page of another origin cannot read `/status`, `/confirmed` and `/balance/<address>`. A tool that sends such a
   header must leave it out. Behind a proxy or tunnel with its own host name, give that name in `--address`, or pass
@@ -204,6 +226,19 @@ jjnet history       # what came in and went out
 jjnet send <to> <amount>
 jjnet help
 ```
+
+More commands. Those for swaps, names and waiting payments are explained below; all of them with their options are at the top of [`src/wallet_cli.rs`](src/wallet_cli.rs).
+
+| Command | What it does |
+|---|---|
+| `mine` | A mining node that pays the keystore's address; it takes the options of a node. Without `--peers` it makes a chain of its own. |
+| `mnemonic` | Shows the 24 words again, after the password, only in a real terminal. |
+| `names`, `name-register`, `name-transfer` | The account's names; buy or renew one; give one away. |
+| `mailbox-open` | Makes the account reachable for messages and mail. It needs no name. |
+| `msg-send <to> "<text>"`, `msg-read` | Messages. For programs: PROTOCOL.md, "For a program that calls the wallet". |
+| `mail-send <to> "<subject>" "<text>"`, `mail-read` | Mail. |
+| `site-publish <folder or html file>` | Publishes a site under the account's address and its names. |
+| `page-write "<title>" "<text>"` | The same without any HTML: a page with a title and a text. |
 
 The keystore is kept in `JJ/cuzdan.json` under the user's home folder, or under `JJ_DATA` if that is set. The password and
 the 24 words are never accepted on the command line. They are not shown while you type them at a terminal; if a terminal cannot hide
@@ -281,11 +316,12 @@ cargo build --release
 node tests/e2e/node-test.mjs        # and the other suites in tests/e2e
 ```
 
-- The end-to-end suites start local nodes on fixed `127.0.0.x` ports. Run them one at a time.
+- The end-to-end suites start local nodes, many of them on fixed `127.0.0.x` ports. Run them one at a time.
 - They need Node.js 21.7 or newer and no npm packages.
 - Some checks load a copy of an existing chain. Point `JJ_TEST_CHAIN` at a directory that holds `zincir.jsonl` and
   `kural.json` or `rules.json`. Without it, those checks are reported as skipped.
 - The bridge suites can also query real networks with `--live`.
+- [`tests/e2e/README.md`](tests/e2e/README.md) lists every suite: what it checks and its options.
 
 ### Long runs
 

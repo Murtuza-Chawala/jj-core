@@ -178,11 +178,12 @@ fn a_slow_peer_for_votes_rests_beside_a_quick_one() {
     let (quick, over2) = peer(Duration::ZERO, move |p| (votes(p), 0));
     let n = node_with(&["--peers", &format!("{slow},{quick}")]);
     let lists = |l: &std::sync::mpsc::Receiver<(String, Instant, Instant)>| l.try_iter().filter(|x| x.0.starts_with("/finality-votes")).count();
-    // each has been asked once: from here on the slow one rests, for what is left of its minute
+    // each has been asked once: from here on the slow one rests, for what is left of its minute. The node chooses by chance, and a turn of the slow one takes about 12 s:
+    // 120 s would be ten turns, and all ten go to the slow one in one run of a thousand; 300 s are 25
     let (t, mut had) = (Instant::now(), [0; 2]);
     let mut blocks = 0;
     while had[1] == 0 || blocks == 0 {
-        assert!(t.elapsed() < Duration::from_secs(120), "{had:?} {blocks}\n{}", n.said());
+        assert!(t.elapsed() < Duration::from_secs(300), "{had:?} {blocks}\n{}", n.said());
         for x in over.try_iter() { had[0] += x.0.starts_with("/finality-votes") as usize; blocks += x.0.starts_with("/block/c") as usize; }
         had[1] += lists(&over2);
         std::thread::sleep(Duration::from_millis(50));

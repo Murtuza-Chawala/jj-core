@@ -85,14 +85,42 @@ fn field_types_are_exact() {
     assert!(z.add_block(&b, i64::MAX).is_err());
 }
 
+/// Only the first chain, which has no name, is without the key: a network with a name needs it from block 1 (`Config::check_params`). There a block with a fractional
+/// `zorluk` counts for more work than it proves, and whoever passes a block on can add fields to it. Not changed, or that chain would not verify any more
 #[test]
 fn without_strict_block_height_the_old_forms_are_still_accepted() {
     let mut z = chain(json!({}));
     let mut b = plain(&z);
+    // both lie on the root
+    let f = block(&z, |b| { b["zorluk"] = json!(1.99) });
     b["ek"] = json!("outside the hash");
     assert_eq!(z.add_block(&b, i64::MAX), Ok(()), "no rule: unchanged behaviour");
-    let f = block(&z, |b| { b["zorluk"] = json!(1.99) });
+    assert_eq!(z.block(b["hash"].as_str().unwrap()).unwrap()["ek"], b["ek"], "kept under the block's own hash");
+    assert_eq!((&json!(z.tip), z.work_at(&z.tip)), (&b["hash"], 2.0));
     assert_eq!(z.add_block(&f, i64::MAX), Ok(()), "no rule: unchanged behaviour (the gap is #22)");
+    assert_eq!(json!(z.tip), f["hash"], "it takes the place of the block that was there first");
+    assert!((z.work_at(&z.tip) - 2f64.powf(1.99)).abs() < 1e-9, "2^1.99 for one that proves 2: {}", z.work_at(&z.tip));
+}
+
+#[test]
+fn a_network_with_a_name_takes_none_of_the_old_forms() {
+    let config = Config::from_rules(&json!({ "network": "old-forms-1", "timedHeight": 1, "strictBlockHeight": 1, "feeHeight": 1, "initialWork": 4 }), DIFF);
+    config.check_params().expect("a network may have these rules");
+    for without in ["timedHeight", "strictBlockHeight"] {
+        let mut r = json!({ "network": "old-forms-1", "timedHeight": 1, "strictBlockHeight": 1, "feeHeight": 1 });
+        r.as_object_mut().unwrap().remove(without);
+        assert!(Config::from_rules(&r, DIFF).check_params().is_err(), "a name without {without}");
+    }
+    let mut z = Chain::new_(config);
+    let (good, work) = z.candidate(&account_from_seed([3; 32]).address, 10, 1_800_000_000_000);
+    let made = |edit: fn(&mut Value)| { let mut b = good.clone(); edit(&mut b); find_work(&mut b, work, DIFF, 0, u64::MAX).expect("pow"); b };
+    assert_eq!(z.add_block(&made(|b| b["zorluk"] = json!(1.99)), i64::MAX), Err("format"), "a fractional zorluk");
+    assert_eq!(z.add_block(&made(|b| b["ek"] = json!("x")), i64::MAX), Err("format"), "a field the hash does not cover");
+    assert_eq!(z.add_block(&made(|b| b["txler"] = json!({ "blob": "x" })), i64::MAX), Err("format"), "txler that is no list");
+    let mut untimed = json!({ "yukseklik": 1, "onceki": z.root, "kazan": good["kazan"], "zorluk": 1, "txler": [], "odeme": good["odeme"], "nonce": 0 });
+    find_work(&mut untimed, None, DIFF, 0, u64::MAX).expect("pow");
+    assert_eq!(z.add_block(&untimed, i64::MAX), Err("rules"), "a block without a time");
+    assert_eq!(z.add_block(&made(|_| ()), i64::MAX), Ok(()), "the block as it was made");
 }
 
 #[test]

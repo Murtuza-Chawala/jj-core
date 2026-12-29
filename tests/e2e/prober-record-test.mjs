@@ -25,7 +25,10 @@ const run = (program, args) => { const p = spawn(program, args, { stdio: ['ignor
 
 // the proxy: one round of the prober asks /status once, leaves an envelope and asks for it back. `expected`: the message result of each round
 const expected = [], PATTERN = [true, true, false, true, false, false, true, true, true, false, true];
+// it is not one of the prober's own nodes, so nobody asks it for these
+const OWN_ONLY = /^\/(probe-list|seq|sites|name-list|rules|tx|site|mail|file)(\/|$)/, asked = [];
 const proxy = createServer((q, a) => {
+  if (OWN_ONLY.test(q.url) && !(q.method === 'GET' && q.url.startsWith('/mail/'))) asked.push(`${q.method} ${q.url}`);
   const parts = [];
   q.on('data', (d) => parts.push(d));
   q.on('end', () => {
@@ -57,10 +60,11 @@ try {
   const ids = [(await get(u(A) + '/status')).adres, (await get(u(B) + '/status')).adres];
   const before = await get(`${u(A)}/probe-list/${address}`);
   check('below H the node asks for single results', before?.compact === false && before.mined === 0 && before.nodes.length === 0, JSON.stringify(before));
-  const prober = run(JJNET, ['prober', '--nodes', `${u(A)},${u(PROXY)}`, '--key', key, '--interval', '2', '--mail-wait', '1']);
+  const prober = run(JJNET, ['prober', '--nodes', `${u(A)},${u(PROXY)}`, '--own', '1', '--key', key, '--interval', '2', '--mail-wait', '1']);
   const reached = await until(async () => ((await get(u(A) + '/status'))?.yukseklik ?? 0) >= H + 60, 300);
   check(`the chain goes on 60 blocks above H = ${H}`, reached);
   prober.kill();
+  check('the second entry is only measured', asked.length === 0 && log.includes('(--own 1); the other 1 are only measured'), asked.slice(0, 5).join(' '));
   // what waits in the queues enters a block: three more blocks, however long they take
   const stopped = (await get(u(A) + '/status'))?.yukseklik ?? 0;
   await until(async () => ((await get(u(A) + '/status'))?.yukseklik ?? 0) >= stopped + 3, 60);

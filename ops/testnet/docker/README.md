@@ -56,7 +56,7 @@ docker run -d --name jj-prober $COMMON --cpus 0.25 --memory 256m --memory-swap 2
 - **Publish 7821 only,** never 7801 or 7811. There is no `--faucet` here, and none may be added.
 - `--mine 0`: many providers forbid mining. Somebody has to mine elsewhere.
 - Memory: without mining the node keeps at most two RandomX keys, about 540 MB from block 2,113 on. 1 GB is not enough for a node that mines (815 MB for a moment at each key change). The 256 MB of the prober are an estimate.
-- Several probers on one host count as several columns, but the host decides them all. Two of three here means: this host alone decides every score.
+- Several probers on one host count as several columns, but the host decides them all, and with one seed all of them take the word of the same node. Two of three here means: this host alone decides every score.
 - A node that others cannot reach gets no score. Finality needs three scored nodes, so a network with one seed has none yet.
 
 A miner at home, which needs no open port. `<identity>` is the seed's `adres` in `/status`:

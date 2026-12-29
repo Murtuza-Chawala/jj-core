@@ -9,6 +9,8 @@ preparation. For people who only want to take part: [`TESTNET-JOIN.md`](TESTNET-
 - **Known limit until then:** finality before v2 does not hold against members that contradict themselves. A second final block at the same height is
   taken, and a final block on another branch can replace an earlier one, also if every member followed its own node. So do not treat a block as
   irrevocable. `jj-fable-test-1` has no finality v2 (`finalityV2Height` is not in its rules).
+- **What is said to people outside:** each named network of the project starts without finality v2. Until it is on, nobody outside is told that a block is final, whatever the program shows. It is switched on
+  as [`UPGRADING.md`](UPGRADING.md), "Activating finality v2", says, as soon as at least 5 members are scored. An invitation to rely on anything in the network waits for that; an invitation to try it does not.
 - Each node and each prober gets a machine that does nothing else. `setup.sh` refuses a machine on which something else listens.
 
 **At first the project runs everything: all nodes, all finality members, all three probers. So the first test shows no independence.** It
@@ -33,7 +35,7 @@ backup and the health check run as the user `jj-testnet`, without a shell or any
 | Machines | Shows | Does not show |
 |---|---|---|
 | 1 node | the rules load, blocks are mined, others can join and sync, the public port holds, restart, backup, update | any finality: the program needs 3 scored members. No partition, no loss of a machine. If it is off, the network is off |
-| 1 node + 2 or 3 probers | scores, the middle of three columns | the same. **With only one prober running, nobody gets a score:** the two silent ones count as 0.5, below the threshold |
+| 1 node + 2 or 3 probers | scores, the middle of three columns | the same. All probers take the word of the one node. **With only one prober running, nobody gets a score:** the two silent ones count as 0.5, below the threshold |
 | 3 nodes + probers | finality before v2 | finality with one machine down: all 3 must sign |
 | 5 nodes, all run by the project, + probers | that finality v2 and bonds work as programmed; one lost member, partitions | any independence. One person holds every vote and every score |
 | 5 nodes of 3 operators + probers of several operators | the same, and that no single operator decides alone | that strangers behave like this when the coins are worth something |
@@ -125,7 +127,9 @@ Every operator gives the others a way to be reached that does not depend on the 
 6. **From another machine:** `curl http://<host>:7821/tip` answers; ports 7801 and 7811 do not. `POST /pay` on 7821 answers 403.
 7. **The other nodes,** one after the other. `PEERS` holds the line that `start` printed on the nodes before (`<identity>@http://<host>:<port>`):
    the identity in front protects the first contact. Then add the new nodes to `PEERS` of the first one. At least two machines of two operators mine; they need not be servers.
-8. **Probers.** `PROBE_NODES` lists every node with an open port, the same list on all three. Then `setup.sh firewall`, `firewall-keep`, `start`.
+8. **Probers.** `PROBE_NODES` lists every node with an open port: the same nodes on all three, but each with a different one first. The prober takes the word of the first one for what the others
+   are measured by ([`PROBERS.md`](PROBERS.md), "Its own nodes"), so take one that its operator runs or trusts. With fewer open nodes than probers some of
+   them have to share one, and then that node decides for all of these. Then `setup.sh firewall`, `firewall-keep`, `start`.
    The interval is 300 s in this phase: a new node reaches the threshold with its third good round, after about 10 minutes, and a dead one falls
    below it after about 25.
 9. **Watch** from a machine outside (see "Monitoring") for two days before the announcement.
@@ -134,7 +138,7 @@ Every operator gives the others a way to be reached that does not depend on the 
     `THREAT_MODEL.md`, `PROTOCOL.md`.
 
 **New nodes of other people:** they can sync and mine without asking. To be scored, and so to become a finality member, a node needs an open port
-and must be in the list of at least two probers. Its operator sends the address; the prober operators change `PROBE_NODES` and restart the
+and must be in the list of at least two probers. Its operator sends the address; the prober operators add it at the end of `PROBE_NODES`, never in front, and restart the
 prober. A node that its probers no longer test loses its scores after a week ([`PROBERS.md`](PROBERS.md)). One record of a prober has room for 5000 nodes; with more than about 125 new ones at once its first round takes several blocks.
 
 ## Phase 2: finality v2

@@ -120,8 +120,13 @@ install)
     [ -f "$DATA/rules.json" ] || run install -o "$USER_NAME" -g "$USER_NAME" -m 600 "$rules" "$DATA/rules.json"
   fi
   store_program "$program" "$sha"
-  if [ -L "$PROGRAMS/current" ] && [ "$(readlink "$PROGRAMS/current")" != "releases/$sha" ]; then die "another program is installed: use update.sh, which makes a backup and can go back"; fi
-  [ -L "$PROGRAMS/current" ] || switch_program "$sha" current
+  now=$(readlink "$PROGRAMS/current" 2>/dev/null || true)
+  # a prober has no chain to back up: here its program is changed too. The one before stays, as "previous"
+  if [ -n "$now" ] && [ "$now" != "releases/$sha" ]; then
+    [ "$ROLE" = prober ] || die "another program is installed: use update.sh, which makes a backup and can go back"
+    switch_program "${now#releases/}" previous
+  fi
+  [ "$now" = "releases/$sha" ] || switch_program "$sha" current
 
   say "Services (installed, not started)"
   units=(jj-testnet-firewall.service)
@@ -134,6 +139,7 @@ install)
     note "made on this machine if it is not there; only the address is shown. It goes into the rules file"
     as_user sh -c 'umask 077; exec "$0" prober --key /var/lib/jj-testnet/deneyici.json --address' "$PROGRAMS/current/jjnet"
   fi
+  if [ "$ROLE" = prober ] && [ -n "$now" ]; then say "If the prober runs already: sudo systemctl restart jj-testnet-prober.service. The first line of its log says (--own N)"; fi
   say "Next: setup.sh firewall"
   ;;
 
@@ -162,7 +168,12 @@ firewall-keep)
 start)
   need_root; if [ "$DRY" = 1 ] && [ $# = 1 ]; then read_conf "$1"; else read_conf "$CONF"; fi
   [ "$DRY" = 1 ] || systemctl is-enabled -q jj-testnet-firewall.service || die "first the firewall: setup.sh firewall, then firewall-keep"
-  if [ "$ROLE" = prober ]; then run systemctl enable --now jj-testnet-prober.service; exit 0; fi
+  if [ "$ROLE" = prober ]; then
+    run systemctl enable --now jj-testnet-prober.service
+    own=$(conf PROBE_OWN)
+    echo "Its own nodes, whose word it takes: $(conf PROBE_NODES | cut -d, -f"1-${own:-1}"). Each prober of the network needs others (docs/PROBERS.md)"
+    exit 0
+  fi
   run systemctl enable --now jj-testnet.service
   wait_for_node || die "the node does not answer. Why: journalctl --namespace=jj-testnet -u jj-testnet -n 50"
   run systemctl enable --now jj-testnet-backup.timer jj-testnet-health.timer

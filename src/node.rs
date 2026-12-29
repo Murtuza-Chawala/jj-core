@@ -19,6 +19,12 @@
 //!        be in the data directory; --block-time makes the rules of a NEW chain from the options)
 //!        [--mine-alone 1] (mines also on an old chain of which no peer has said that it knows it: `Node::hold`; off by default)
 //!        [--offers 0] (carries no offers and no takes, node/offers.rs; blocks with swaps are taken like by any other node)
+//!        [--mining-thread n] (threads that mine, default 1; 0: only a miner at --stratum) [--mine-only-idle 1] (not while mouse or keyboard are in use; Windows only)
+//!        [--mine-low-priority 1] (a quarter of the speed while they are in use; Windows only) [--stratum 1|<port>] (work for a miner such as xmrig on 127.0.0.1, at port + 20 or this port; needs RandomX in the rules)
+//!        [--public-port <port>] [--public-ip <address>] (a second port for other nodes and readers, only the paths in `public_allowed`; default address 0.0.0.0)
+//!        [--eth-rpc url,...] [--polygon-rpc ...] [--base-rpc ...] [--kaia-rpc ...] [--sol-rpc ...] (name bridge: whom to ask on other networks; off without one)
+//!        [--bind-renew s] (looks at bound names again, default 600) [--bind-fail-limit n] (failed looks in a row until one is suspended, default 6) [--bind-max-age days] (0: any)
+//!        [--randomx-height h] [--randomx-version 1|2] (a NEW test chain only)
 //!        [--join <name>] (join.rs: a network in the list built into the program: its rules hash and seeds; the first start needs a signed
 //!        checkpoint) [--checkpoint-file <file>] (a newer signed checkpoint) [--trust-peers-from-genesis] (start there without one)
 //!        [--check-entry 1] (a folder that somebody else made: the checks of a first start count although it brings a chain, and what its files decide about where it begins does not: checkpoint and fromGenesis in join.json, the decision in finality-halt.json; it starts only if the folder is as its user was shown it, `jjnet folder-yes`)
@@ -27,7 +33,8 @@
 //!        [--discovery 0] (tests only: keep the peer list exactly --peers; no discovery, no announcements, no anchors or seeds)
 //!        peer selection (peers.rs): [--seeds url,...] [--min-outgoing 8] [--max-outgoing 16] [--max-incoming 16] [--peer-groups 0]
 //!        (one discovered outgoing peer per /16 or /32 group unless 0) [--peer-drop s] (drop a silent found peer, default 600) [--stall-warn s]
-//!        for tests: [--cleanup-interval s] [--file-hold s] [--peer-interval s] [--exit-with-parent] (exits when the parent process exits)
+//!        for tests: [--cleanup-interval s] [--file-hold s] [--peer-interval s] [--discovery-interval s] [--queue-limit n] [--site-grace blocks] [--gateway-wait s]
+//!        [--exit-with-parent] (exits when the parent process exits)
 use crate::services::{mail_stamp_text, message_stamp_text, ENVELOPE_FIELDS, content_type_ok, read_address, write_address, base64_decode, stamp_ok, file_hash, verify_mailbox_manifest, verify_site, site_proof, parse_percent, Identity, SiteFile, FILE_LIMIT, SITE_LIMIT, MAILBOX_BITS, MAIL_BITS, MESSAGE_BITS};
 use crate::services::is_address;
 use crate::bridge::{bind_decode, bind_fresh, bind_state, check_owner, endpoints, is_bridge_name, tomb_decode, tomb_fresh, tomb_key_jj, BindState, BridgeConfig, TombBy, Verdict, BIND_FAIL_LIMIT, BIND_MAX_AGE_MS};
@@ -112,7 +119,7 @@ struct PublicCounter { open_: u32, request: u32, window: std::time::Instant }
 fn public_counters() -> &'static Mutex<HashMap<std::net::IpAddr, PublicCounter>> { static S: std::sync::OnceLock<Mutex<HashMap<std::net::IpAddr, PublicCounter>>> = std::sync::OnceLock::new(); S.get_or_init(|| Mutex::new(HashMap::new())) }
 fn trusted_peers() -> &'static Mutex<Vec<String>> { static S: std::sync::OnceLock<Mutex<Vec<String>>> = std::sync::OnceLock::new(); S.get_or_init(|| Mutex::new(Vec::new())) }      // addresses given by the operator with --peers
 fn trusted(url: &str) -> bool { trusted_peers().lock().unwrap().iter().any(|e| url == e || url.strip_prefix(e.as_str()).map(|k| k.starts_with('/')).unwrap_or(false)) }
-fn private_address(ip: &std::net::IpAddr) -> bool {
+pub(crate) fn private_address(ip: &std::net::IpAddr) -> bool {
     match ip {
         std::net::IpAddr::V4(a) => { let o = a.octets(); a.is_loopback() || a.is_private() || a.is_link_local() || a.is_unspecified() || a.is_broadcast() || o[0] >= 224 || o[0] == 0 || (o[0] == 100 && (o[1] & 0xC0) == 64) }
         std::net::IpAddr::V6(a) => { let b = a.segments(); a.is_loopback() || a.is_unspecified() || (b[0] & 0xfe00) == 0xfc00 || (b[0] & 0xffc0) == 0xfe80 || (b[0] & 0xff00) == 0xff00 || (b[..5] == [0, 0, 0, 0, 0] && b[5] == 0xffff) }
@@ -4544,6 +4551,16 @@ mod tests {
         assert!(st["diskWarnings"][0].as_str().unwrap().contains("cannot read back 1 blocks from zincir.jsonl"), "{}", st["diskWarnings"]);
         mined(&mut d, 1, &me);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+    /// A prober reads the `/status` of a node that it only measures up to `adres` and no further (`prober`). Behind a list it could be cut
+    #[test]
+    fn the_identity_stands_before_the_lists_in_status() {
+        let mut d = test_node(mpsc::channel().0);
+        let st: Value = serde_json::from_slice(&d.request("GET", "/status", b"").body).unwrap();
+        let l: Vec<_> = st.as_object().unwrap().iter().collect();
+        let at = l.iter().position(|x| x.0 == "adres").expect("adres is in it");
+        assert_eq!(*l[at].1, json!(d.identity.address));
+        assert!(l.iter().any(|x| x.0 == "bakiye" && x.1.is_object()) && l[..at].iter().all(|x| !x.1.is_object() && !x.1.is_array()), "a list stands before adres");
     }
     #[test]
     fn a_reward_address_is_read_or_refused() {

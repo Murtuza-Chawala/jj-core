@@ -183,7 +183,9 @@ static void sinaBak() {
   }
   kasaAdim(3);
 }
+static void oturumCuzdanGitti(); // talk.h
 static void kasaBittiGoster(const std::wstring& sonuc) { // the result stands in the window, the only button is "Tamam"
+  oturumCuzdanGitti();
   kasaSonuc = sonuc;
   SetWindowTextW(kP1, L"");
   SetWindowTextW(kP2, L"");

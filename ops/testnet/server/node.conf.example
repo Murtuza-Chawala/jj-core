@@ -24,7 +24,11 @@ MINING_RATE=3000
 
 # prober only: the public addresses of all nodes to test, comma-separated, and the seconds between two rounds. Each round is
 # one record in the chain of every node. 300 until finality v2 is active, so that a dead node stops counting after 25 minutes; 900 after that
+# The prober takes the word of the FIRST node for what the others are measured by and for what is in the chain: put one there
+# that you run or trust, and on each prober of the network a different one (docs/PROBERS.md, "Its own nodes")
 PROBE_NODES=
+# So many nodes at the beginning of PROBE_NODES are your own: the prober uses the first of them that is up to date
+PROBE_OWN=1
 PROBE_INTERVAL=300
 
 # The port of SSH on this machine, and from where it may be reached: addresses or networks, comma-separated. Empty: from everywhere

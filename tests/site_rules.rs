@@ -1,7 +1,7 @@
 // Site manifest rules, NEAR web4-style on-chain sites (TEST-PLAN.md section 2 "NEAR web4", FEATURES F168, F198-F202, F214).
 // Public API only: services::{verify_site, site_proof, parse_percent, file_hash, content_type} and the limits.
 // No node, no network, no disk. A manifest is { govde, imza }; govde = JSON { tur:'site', sahip, surum, dosyalar } signed by sahip.
-// Run: cargo test --release --test site_rules            known defects: cargo test --release --test site_rules -- --ignored
+// Run: cargo test --release --test site_rules
 use jj_core::services::{content_type, file_hash, parse_percent, site_proof, verify_site, FILE_LIMIT, SITE_FILE_COUNT, SITE_LIMIT};
 use jj_core::wallet::{account_from_seed, site_manifest, Account};
 use serde_json::{json, Map, Value};

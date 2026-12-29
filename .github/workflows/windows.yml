@@ -67,8 +67,8 @@ jobs:
         shell: bash
         run: python picture/options.py "$(ls "$RUNNER_TEMP"/dist/jjnet-*.exe)"
 
-  # the picture as a program of its own, with the trial options: whoever works on it builds it this way, and cargo never does. The path that build.bat itself
-  # has for Visual Studio is that of another computer, so the tools are set up before it
+  # the picture as a program of its own, with the trial options: whoever works on it builds it this way, and cargo never does. The tools are set
+  # up before it, with fixed versions, so that it does not matter here where build.bat itself looks for Visual Studio
   alone:
     runs-on: windows-2022
     timeout-minutes: 15
@@ -86,6 +86,14 @@ jobs:
       - name: They are in it
         shell: bash
         run: python -c "import sys; sys.exit('--ag-klasor\0'.encode('utf-16-le') not in open(sys.argv[1], 'rb').read())" "$RUNNER_TEMP/picture-check.exe"
+
+      # for the job `swap` alone, and not for anybody's computer. Kept as long as finished-file: "Re-run failed jobs" needs both
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: window-with-trial-options
+          path: ${{ runner.temp }}/picture-check.exe
+          if-no-files-found: error
+          retention-days: 30
 
   suite:
     runs-on: windows-2022
@@ -147,7 +155,7 @@ jobs:
   picture:
     needs: file
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 50 # the first trial stops itself after 38, the second after 8
     strategy:
       fail-fast: false
       matrix:
@@ -168,11 +176,191 @@ jobs:
           PYTHONUTF8: "1"
         run: python tests/picture_trials.py "$(ls dist/jjnet-*.exe)" --mouse --language ${{ matrix.language }}
 
+      - name: The lines of the icon
+        if: ${{ !cancelled() }} # what is red above says nothing about these
+        timeout-minutes: 10
+        shell: bash
+        env:
+          PYTHONUTF8: "1"
+        run: python tests/icon_trials.py "$(ls dist/jjnet-*.exe)" --mouse --language ${{ matrix.language }}
+
       # the screen at each red step, and what the picture and the nodes wrote
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() # its remarks are never red, and some of them need their photo
+        with:
+          name: screens-${{ matrix.language }}
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # the finished file on other screens than the runner's own, and on one that changes while it runs
+  screens:
+    needs: file
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45 # the trial stops itself after 38
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { language: tr, os: windows-2022 }
+          - { language: en, os: windows-2025 }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: finished-file
+          path: dist
+
+      - name: Other screens
+        shell: bash
+        env:
+          PYTHONUTF8: "1"
+        run: python tests/screen_trials.py "$(ls dist/jjnet-*.exe)" --mouse --language ${{ matrix.language }}
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
         with:
-          name: screens-${{ matrix.language }}
+          name: screens-other-${{ matrix.language }}
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # the room of messages with a real wallet and somebody else who writes. Notices and the reader of the screen differ by server, so both
+  messages:
+    needs: file
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 23 # the trial takes 10 minutes, and stops itself after 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { language: tr, os: windows-2022 }
+          - { language: en, os: windows-2025 }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: finished-file
+          path: dist
+
+      - name: The room of messages
+        shell: bash
+        env:
+          PYTHONUTF8: "1"
+        run: python tests/message_trials.py "$(ls dist/jjnet-*.exe)" --mouse --language ${{ matrix.language }}
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure() || cancelled()
+        with:
+          name: screens-messages-${{ matrix.language }}
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # a swap up to the money on both sides: the finished wallet and node, told by the window of `alone`, which can be pointed at a stand-in for the other chain
+  swap:
+    needs: [file, alone]
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: finished-file
+          path: dist
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: window-with-trial-options
+          path: window
+
+      # the node that the wallet asks when it is told no other: a call that forgets the stand-in must not reach it. The trials do not begin unless this holds
+      - name: The real node of the other chain cannot be reached
+        shell: bash
+        run: printf '\r\n127.0.0.1 rpc.testnet.nimiqwatch.com\r\n::1 rpc.testnet.nimiqwatch.com\r\n' >> /c/Windows/System32/drivers/etc/hosts
+
+      - name: A swap after the yes
+        shell: bash
+        env:
+          PYTHONUTF8: "1"
+        run: python tests/swap_trials.py "$(ls dist/jjnet-*.exe)" window/picture-check.exe --mouse --language tr
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: screens-swap
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # an update as its user does it: an older file makes the folder, the new one takes its place, and then the older one again
+  update:
+    needs: file
+    runs-on: windows-2022
+    timeout-minutes: 75 # the build of the older file, the update, which stops itself after 33, and the 25 of the step after it
+    env:
+      # the first version on main whose window a user could work with; there is no published release to take. It is built here in every run, out of the history, from a commit
+      # named by its full hash, and is not kept: so there is no older file to trust
+      OLDER: 90189a20f6929984e13e5253e35a428657b26cd9
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0 # the older file is built out of the history
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: finished-file
+          path: dist
+
+      - name: Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install "$(git show "$OLDER:rust-toolchain.toml" | sed -n 's/^channel = "\(.*\)"/\1/p')" --profile minimal
+          rustc --version
+
+      - name: Build the older file
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do set VS=%%i
+          call "%VS%\VC\Auxiliary\Build\vcvars64.bat" 10.0.26100.0 -vcvars_ver=14.44 || exit /b 1
+          "C:\Program Files\Git\usr\bin\bash.exe" scripts/repro-build.sh --commit %OLDER% --work "%RUNNER_TEMP%\repro" --out older --differ "%RUNNER_TEMP%\differ"
+
+      # as in `file`
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: differing-builds-older
+          path: ${{ runner.temp }}/differ
+          if-no-files-found: ignore
+          retention-days: 30
+
+      # as in `swap`: the folder has an open swap in it
+      - name: The real node of the other chain cannot be reached
+        shell: bash
+        run: printf '\r\n127.0.0.1 rpc.testnet.nimiqwatch.com\r\n::1 rpc.testnet.nimiqwatch.com\r\n' >> /c/Windows/System32/drivers/etc/hosts
+
+      - name: The older file, the new one, the older one again
+        shell: bash
+        env:
+          PYTHONUTF8: "1"
+        run: python tests/update_trials.py "$(ls dist/jjnet-*.exe)" "$(ls older/jjnet-*.exe)" --mouse --language tr
+
+      # on a computer of its own it would wait for one; what it needs is here. Also when the update was red: the two have nothing to do with each other
+      - name: The picture and its node are ended at once
+        if: ${{ !cancelled() }}
+        timeout-minutes: 25 # the trial stops itself after 20
+        shell: bash
+        env:
+          PYTHONUTF8: "1"
+        run: python tests/hard_end_trials.py "$(ls dist/jjnet-*.exe)" --mouse --language tr
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure() || cancelled()
+        with:
+          name: screens-update
           path: ${{ runner.temp }}/shots
           if-no-files-found: ignore
           retention-days: 30
@@ -182,7 +370,7 @@ jobs:
   # once). A run that somebody cancelled by hand therefore leaves this check skipped, and GitHub lets that pass: start it again before merging
   windows:
     if: ${{ !cancelled() }}
-    needs: [texts, file, alone, suite, libraries, picture]
+    needs: [texts, file, alone, suite, libraries, picture, screens, swap, messages, update]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

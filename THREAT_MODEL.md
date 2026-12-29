@@ -225,6 +225,8 @@ With three probers and `proberSetHeight`, the effective score is the middle one 
 - With bonds, a dishonest majority of probers cannot bring in an identity without a bond. It can still keep everyone else out. If it
   has enough bonded identities of its own, they can become the whole set. Bonds make this cost something, and make contradicting votes
   punishable. They do not make it impossible.
+- A prober takes the word of its own node for the owner of a name, the pages, the mail and what is in the chain. **Whoever runs a prober's own node has nearly the power of that prober,** and one node that is the own
+  one of several probers decides for all of them. The other nodes in its list decide about their own results only; that they hold the identity they name is not checked.
 - Probers cannot take coins, names or mail.
 - **Three keys held by one person are one prober.** The code cannot see who holds a key. Independence comes only from the procedure.
 
@@ -285,6 +287,7 @@ Not protected:
   days; and can open the messages and mail, received and sent, that nodes hold for those two keys, and new ones until the wallet publishes the key of the next period. They cannot pay, move a name, publish a mailbox or
   give such a permission: the account key was never in that process. They can also put messages into the list of what you sent, as if you had written them to somebody. Closing the session early takes nothing of this back:
   a permission that was read stays good for times up to its end. What the process holds, and the texts it has read, can get into the page file, the hibernation file or a crash dump, and stay on the disk after the session. The process that starts it has the password and the account key for the seconds it runs, like every command of the wallet.
+  The picture keeps the texts that were read or sent while the messages are open in its own memory until the session ends, also after the room was left, and wipes them then.
   A recipient of a message from a session sees when the session began, and two recipients who compare can tell that their messages came from the same one.
 - **A message as a mail.** Both are signed in the same form, and nothing in it says which one was meant. Anybody who has the envelope, also without being able to open it, can lay a message that your account key signed into the same mailbox as a mail,
   and the other way round. Text, sender, recipient and time stay what was signed.

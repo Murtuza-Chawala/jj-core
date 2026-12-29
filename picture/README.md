@@ -8,7 +8,16 @@ along the web to the next colour; the desktop is not shown in between.
 ## What it does and does not do
 
 - It holds no key. Everything that needs the wallet is done by `jjnet`, started for one job at a time; the password goes to it through a pipe, never on a command line,
-  and is wiped after use. Only `jjnet` opens the keystore.
+  and is wiped after use. Only `jjnet` opens the keystore. One job stays open:
+- Messages stay open for a while after the password was typed once in their room, an hour at most and less if nobody uses them (`session.h`, `talk.h`). First everything is read once with the
+  password, since only that reaches messages under older mailbox keys; after a message that was sent with it, this happens behind the room, and the password waits for it. Whoever leaves the room or locks the computer before a reading with the password has ended ends it, whether it was asked for or goes on behind a message: its program is closed, the password goes with it, and nothing stays open. A message that is being sent goes on to its end. The process that goes on
+  (`jjnet`, asked for `msg-room`) has neither the password nor the 24 words, only what it takes to read and to sign messages: it cannot pay or register a name. Its two mailbox keys
+  would open mails as well, for whoever could read its memory. The room says until when they are open and has a button that ends it. They also end after 15 minutes without use, when the user leaves the computer, when the network, the wallet or the account is another one, when the clock
+  jumps, when that process does not answer, and with the picture. Everything that was read is then wiped from the room, and until then it stays in the memory of the picture, also when the room
+  is left: the open process cannot read all of it again.
+- The room of messages keeps the texts that were read, received and sent, in its memory until it is left (while the messages stay open: until they are closed), and then wipes them. A text that was not sent
+  belongs to the conversation it was written in; it waits there, also while another room is open, until the room is closed. Nothing of them is written to the disk; what is kept
+  there is only which envelopes were read. Who wrote a message is told by the full address; one whose signature does not hold stands in no conversation (`messages.h`).
 - Before anything is sent the full terms are shown and the amount (or the name) has to be typed again (`confirm.h`, `swaps.h`). What is signed is what was shown.
 - What others can see: while a swap or an offer is open in the room, the node asks its peers for new words every few seconds. A peer can tell from this that somebody
   at this node waits for a word about an offer, but not for which address (`src/node/offers.rs`).
@@ -46,15 +55,43 @@ A node's folder decides which network it joins, whom it calls and who is paid fo
     python attacks.py <check build of jjnet.exe>   a node that means harm, from outside; `JJ_PICTURE_CHECK=1 cargo build --release` makes that build
     python -X utf8 clicks.py <check build of jjnet.exe>   every click on the picture and on its icon, on the whole program, on a desktop of its own; in CI also the
                                  program for users, with the mouse itself
+    python -X utf8 ../tests/icon_trials.py <the finished jjnet.exe> --mouse --language tr|en   the lines of the icon: size, place, always on top, the logs, the state of the
+                                 network. Only in `windows.yml`, after picture_trials.py. Its list `KNOWN` names the windows that the picture is known to cover
+    python -X utf8 ../tests/message_trials.py <the finished jjnet.exe> --mouse --language tr|en   the room of messages with a real wallet: a long conversation and the wheel,
+                                 "Reply", two accounts, messages that do not go out, how the messages stay open without the password and end, that nothing of them is left then, and
+                                 "Reply" in mail. Only in `windows.yml`
     python -X utf8 ../tests/picture_trials.py <the finished jjnet.exe> --mouse --language tr|en   the program for users beside real nodes: the rooms used, new
                                  wallets, another network, closing, starting with Windows. Only on the runners of GitHub (`windows.yml`, `release.yml`): it takes the mouse, the profile and settings of Windows
-    python -X utf8 shots.py <check build of jjnet.exe> <folder>   an image of every window and of the setup in both languages, to look at them together; needs Pillow, and playwright for the setup
+    python -X utf8 ../tests/screen_trials.py <the finished jjnet.exe> --mouse --language tr|en   the same program at 1366x768 and 1920x1080 with 100 to 150 %, and while size or
+                                 scale change. Only in `windows.yml`. Its list `KNOWN` names what is known to leave the screen then: whoever mends that takes it out of the list
+    python -X utf8 shots.py <check build of jjnet.exe> <folder> [part of a name]   an image of every window and of the setup in both languages, to look at them together; with the third
+                                 argument only those whose name has it. Needs Pillow, and playwright for the setup
+    python -X utf8 ../tests/update_trials.py <the finished jjnet.exe> <an older one> --mouse --language tr|en   an update as its user does it: the older file makes the
+                                 folder, the new one takes its place, then the older one again. Only in `windows.yml`, which builds the older file from the history
+    python -X utf8 ../tests/hard_end_trials.py <the finished jjnet.exe> --mouse --language tr|en   the picture and its node are ended in the same moment, while it mines and
+                                 around a payment, and opened again. Only in `windows.yml`, in the job of the update
 
 **A trial shows nothing on the screen of whoever uses the computer.** A check build puts no icon and no notice beside the clock and does not open as a whole picture or a setup, unless it runs
 on a runner (`CI=true`) or, for the picture, on a desktop of its own. Without `--ag-klasor` it knows no settings: those of the user are neither read nor written, and `--kendini-dene` ends with code 4. The windows of a trial stand far outside the screen and have no button in the taskbar. The program sees to that itself, whatever script starts it. What `attacks.py` starts ends with it.
 
 **Give people only what `scripts/repro-build.sh` made** (`docs/RELEASING.md`): it builds a commit, never a changed folder, and never with the trial options. A file from
 `build.bat` or a plain `cargo build` is for the one who built it.
+
+## Options
+
+`jjnet picture` is the finished program, `jj.exe` is the one from `build.bat`, and both take the same three options.
+
+    jjnet picture --demo                      a show without a node
+    jj.exe --demo
+    jjnet picture --ag 7805                   listens to the node on another port
+    jj.exe --ag 7805
+    jjnet picture --izle-adres <address>      shows the blocks that are mined for an address
+    jj.exe --izle-adres <address>
+
+- `--demo`: a show without a node. The events and the numbers are made up. It takes no value.
+- `--ag <port>`: the port of the node on this computer that the picture listens to. Without it, `jjnet picture` and `jj.exe` use the network chosen last, or port 7801 if none was chosen. `--ag 0` means no node.
+- `--izle-adres <address>`: takes a JJ address, which begins with `jj1`. The picture shows the blocks that another computer mines for this address. It only reads and asks for no key.
+  It needs a running node, because it reads the blocks from the node on this computer. The address is remembered for its network. `--izle-adres` without an address, as the last word of the command, stops the watching.
 
 ## Files
 
@@ -77,8 +114,11 @@ One program in parts. `jj.cpp` includes them in this order, and each uses what t
 | `gateway.h` | requests of sites to the wallet, warnings of the node |
 | `records.h` | real records at the tips |
 | `passage.h`, `room.h` | going into a colour, the room, choosing a network |
+| `messages.h`, `conversation.h` | messages as the wallet program gives them · the room of messages: people, and the conversation with one of them |
+| `talk.h` | those messages in the room: until when they are open, the button that ends it, and what is wiped when it ends |
+| `session.h` | messages that stay open for a while: the process of the wallet program that goes on without the password, its lines, and the one way it ends |
 | `edges.h` | from room to room: the edges, the way over the seam, the text that waits |
-| `news.h` | notices of Windows: one way for all of them, one at a time; the title is JJ, the text one short sentence that says what has happened |
+| `news.h` | notices of Windows: one way for all of them, one at a time; one waits as long as our room is in front or the computer is locked, and ten minutes at most while a film fills the screen or Windows says that it is busy; behind another program a room holds none back, unless that window stays above all others (one that covers the whole curtain was not measured); one that nobody saw is given again (on Server 2022 the earlier try stayed in the list of Windows beside it in 2 of 7 rounds); the title is JJ, the text one short sentence that says what has happened |
 | `notices.h` | news of another room inside a room: card and light; JJ and names that come in |
 | `panels.h` | look and parts of the small windows |
 | `wallet_window.h` | making a wallet, the 24 words |
