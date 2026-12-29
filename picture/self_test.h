@@ -5740,6 +5740,51 @@ static int kendiniDene(const std::wstring& yol) {
       hedefOl = h0;
       gorusEkran = ekran;
     }
+    { // "Hep üstte" and the program's own windows: the picture stays below them, whatever puts it in its place
+      const bool once = std::exchange(ustte, false);
+      const DWORD altta = anaBicim();
+      ustte = true;
+      ana = CreateWindowExW(anaBicim(), L"STATIC", L"", WS_POPUP, denemeKay, 0, 16, 16, nullptr, nullptr, ornek, nullptr);
+      bak("on top: it is so from the moment it is made, and only then", !once && enUstte(ana) && !(altta & WS_EX_TOPMOST));
+      ShowWindow(ana, SW_SHOWNOACTIVATE);
+      std::string nasil;
+      auto bakYer = [&](const char* ne, bool iyi) { // red: what stood where, for this differs from one Windows to the next
+        if (!iyi) {
+          nasil = std::string(ne) + " (picture on top " + (enUstte(ana) ? "yes" : "no");
+          for (HWND h : {durumPencere, tepsiPencere}) nasil += !h ? ", no window" : ustunde(h, ana) ? ", window above it" : ", window below it";
+          nasil += LockSetForegroundWindow(LSFW_UNLOCK) ? ", may come to the front)" : ", may not come to the front)";
+        }
+        bak(iyi ? ne : nasil.c_str(), iyi);
+      };
+      menuYap(0, POINT{});
+      bakYer("on top: with no window of the program it is above others", enUstte(ana));
+      durumPenceresiAc();
+      menuYap(0, POINT{}); // a menu that is closed without a choice
+      const bool bir = durumPencere && enUstte(ana) && ustunde(durumPencere, ana);
+      tepsiPenceresiAc(POINT{}, false);
+      menuYap(0, POINT{});
+      bakYer("on top: below the window of the network and that of the icon, and still above others", bir && tepsiPencere && enUstte(ana) && ustunde(durumPencere, ana) && ustunde(tepsiPencere, ana));
+      for (HWND h : {durumPencere, tepsiPencere}) SetWindowPos(h, ana, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); // as if Windows had lifted it for a menu: a program behind others may not lift its own
+      const bool kalkti = ustunde(ana, durumPencere) && ustunde(ana, tepsiPencere);
+      yerineOtur();
+      bakYer("on top: lifted by Windows, it goes below them again", kalkti && enUstte(ana) && ustunde(durumPencere, ana) && ustunde(tepsiPencere, ana));
+      auto yer = [](UINT bayrak) { // where the picture lets Windows put it
+        WINDOWPOS y{ana, HWND_TOP, 0, 0, 0, 0, bayrak};
+        anaIslem(ana, WM_WINDOWPOSCHANGING, 0, (LPARAM)&y);
+        return y.hwndInsertAfter;
+      };
+      bak("on top: Windows cannot lift it above them, and what leaves the order alone stays as it is", yer(SWP_NOMOVE | SWP_NOSIZE) == durumPencere && yer(SWP_NOZORDER) == HWND_TOP);
+      bak("a menu that opened nothing: the keyboard goes back to the window of the program that had it", klavyeGeriMi(durumPencere, ana));
+      bak("but not if another window has it now, if the picture had it, or if it was another program's",
+          !klavyeGeriMi(durumPencere, tepsiPencere) && !klavyeGeriMi(ana, ana) && !klavyeGeriMi(GetShellWindow(), ana) && !klavyeGeriMi(nullptr, ana));
+      ustte = false;
+      yerineOtur();
+      bak("not on top: it is below other windows again", !enUstte(ana));
+      if (tepsiPencere) DestroyWindow(tepsiPencere);
+      if (durumPencere) DestroyWindow(durumPencere);
+      DestroyWindow(ana);
+      ana = nullptr;
+    }
   }
   { // the forms say what is so
     denemeKay = 30000;
