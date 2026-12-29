@@ -1985,12 +1985,14 @@ def out_of_sight(p, o, way):
     open_ = same()
     if way == 'the taskbar':
         tray = parts(user.FindWindowW('Shell_TrayWnd', None))
-        ours = [x for x in tray if 'Button' in x[0] and x[2].lower().startswith(text(o)[:8].lower())]  # not the icon: its name begins otherwise
+        # not the icon: its name begins otherwise. Server 2025 names the program: "jjnet - 1 running window"
+        ours = [x[3] for x in tray if 'Button' in x[0] and x[2].lower().startswith((text(o)[:8].lower(), 'jjnet - '))] or its_mark_in_the_taskbar()
         print(f'    in the taskbar: {ours or [x[2] for x in tray]}', flush=True)
         if not ours:
             print('::warning title=not tried::an open room and the taskbar: no button of the room was found there', flush=True)
-            return False
-        press_at(*ours[0][3])
+            shot()
+            return ''
+        press_at(*ours[0])
     else:
         together(0x5B, dict(D=0x44, M=0x4D)[way[-1]])
     time.sleep(2.5)
@@ -2001,7 +2003,75 @@ def out_of_sight(p, o, way):
     print(f'::notice title=an open room and {way}::{ends}: of 400 points {now} are as on the desktop without a room, with the room open {open_} were. The room is {"minimised" if user.IsIconic(o) else "not minimised"} and {"visible" if user.IsWindowVisible(o) else "hidden"}, '
           f'its curtain {"is there" if curtain and user.IsWindowVisible(curtain) else "is not there"}; in front {whose(before)} before, now {whose(user.GetForegroundWindow())}; in the middle of the screen the mouse would reach {whose(middle_)}', flush=True)
     shot()
-    return True
+    return ends
+
+
+def its_mark_in_the_taskbar():
+    """Server 2022 tells a reader of the screen nothing of the buttons there. The mark of the program has a pink arm, and no other button has that colour: [its middle], or []"""
+    gdi, r, found = ctypes.WinDLL('gdi32'), w.RECT(), []
+    for f, takes, gives in ((gdi.CreateCompatibleDC, [w.HDC], w.HDC), (gdi.CreateCompatibleBitmap, [w.HDC, ctypes.c_int, ctypes.c_int], w.HBITMAP), (gdi.SelectObject, [w.HDC, w.HGDIOBJ], w.HGDIOBJ),
+                            (gdi.BitBlt, [w.HDC] + [ctypes.c_int] * 4 + [w.HDC, ctypes.c_int, ctypes.c_int, w.DWORD], w.BOOL), (gdi.GetPixel, [w.HDC, ctypes.c_int, ctypes.c_int], w.DWORD),
+                            (gdi.DeleteDC, [w.HDC], w.BOOL), (gdi.DeleteObject, [w.HGDIOBJ], w.BOOL)):
+        f.argtypes, f.restype = takes, gives
+    user.GetWindowRect(user.FindWindowW('Shell_TrayWnd', None), ctypes.byref(r))
+    screen = user.GetDC(None)  # copied first: on the screen itself each point takes as long as a frame
+    dc, bitmap = gdi.CreateCompatibleDC(screen), gdi.CreateCompatibleBitmap(screen, r.right - r.left, r.bottom - r.top)
+    before = gdi.SelectObject(dc, bitmap)
+    gdi.BitBlt(dc, 0, 0, r.right - r.left, r.bottom - r.top, screen, r.left, r.top, 0xCC0020)  # SRCCOPY
+    for x in range(r.left, r.left + (r.right - r.left) * 7 // 10, 2):  # further to the right is the icon beside the clock
+        for y in range(r.top + 6, r.bottom - 6, 2):
+            v = gdi.GetPixel(dc, x - r.left, y - r.top)
+            red, green, blue = v & 255, v >> 8 & 255, v >> 16 & 255
+            if red > 200 and green < 140 and 110 < blue < 220:
+                found.append((x, y))
+    gdi.SelectObject(dc, before)
+    gdi.DeleteObject(bitmap)
+    gdi.DeleteDC(dc)
+    user.ReleaseDC(None, screen)
+    return [(sum(x for x, _ in found) // len(found), (r.top + r.bottom) // 2)] if len(found) >= 4 and found[-1][0] - found[0][0] < 40 else []
+
+
+def on_the_desktop(p, times=3):
+    """Windows and D with an open room: the desktop is there, and the curtain still covers the screen for the program, which gives no notice then. Whether Windows would show one is measured with one of the
+    trial's own, for the program gives none. First with the room in front, where Windows ends those of the program: if it does not end this one there, it says nothing about them"""
+    if NOT_TRIED:  # this Windows shows none
+        return
+
+    def stood():
+        """how many ms one of the trial's own is on the screen, 0: never seen. It takes itself back after 10 s"""
+        step(p, 'no notice is on the screen', lambda: not notices_there(), 40)
+        own = subprocess.Popen(['powershell', '-NoProfile', '-Command', OWN.replace('SECONDS', '10')], creationflags=NO_WINDOW)
+        first = last = None
+        while own.poll() is None:
+            if notices_there():
+                last = time.time()
+                first = first or last
+            time.sleep(0.01)
+        return round((last - first) * 1000) if first else 0
+    try:
+        out_of_sight.desktop
+    except AttributeError:
+        out_of_sight.desktop = colours()
+    o = room(p, 0)
+    under = stood()
+    print(f'    with the room in front a notice of the trial itself was there for {under} ms', flush=True)
+    leave(p, o)
+    ms = []
+    for n in range(times):
+        o = room(p, 0)
+        ends = out_of_sight(p, o, 'Windows and D')
+        front, there = whose(user.GetForegroundWindow()), stood()
+        after = whose(user.GetForegroundWindow())
+        counts = ends == 'the desktop can be seen' and front == after
+        print(f'    round {n + 1}: {ends}; in front {front}, after it {after}; the notice was there for {there} ms: {"counts" if counts else "does not count"}', flush=True)
+        if counts:
+            ms.append(there)
+        together(0x5B, 0x44)  # all windows back, the picture too
+        time.sleep(1.5)
+        user.PostMessageW(o, 0x10, 0, 0)  # WM_CLOSE
+        gone(p, ROOM)
+    print(f'::notice title=a notice on the desktop reached with Windows and D::with the room in front one was there for {under} ms{"" if under < 1000 else ", so this says nothing about those of the program"}; '
+          f'on the desktop {len(ms)} of {times} rounds counted, and it was there for {ms} ms', flush=True)
 
 
 def back_in_sight(p, o):
@@ -3183,6 +3253,7 @@ def rooms(node, words, keystore, mine, other, sender, watched):
                                ('the menu beside three notices', how_often, node, mine, sender),
                                ('the menu while a notice has the keyboard', keyboard_with_a_notice), ('a click beside that menu', keyboard_with_a_notice, True),
                                ('a notice waits until it is seen', waits_until_it_is_seen, node, mine, sender),
+                               ('a notice on the desktop', on_the_desktop),
                                ('violet', violet, node, mine, other),
                                ('a name is bought meanwhile', bought_meanwhile, node, mine),
                                ('a purchase breaks down', breaks_down, node), ('to a name', to_a_name, node, mine, other), ('behind another program', behind)):
