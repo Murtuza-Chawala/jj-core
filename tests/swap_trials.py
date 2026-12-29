@@ -278,8 +278,8 @@ def all_trials():
     coin = nimiq_stand_in.Chain({})
     try:
         NODE[0] = f'http://127.0.0.1:{node.port}'
-        # a node counts a take for twenty minutes, also after its swap is over (src/takes.rs, put): the third one is refused unless there are 6 JJ after two swaps
-        assert t.wait(lambda: node.has(other) >= 12 * JJ, 180), f'the node finds no blocks: {node.status()}'
+        # after two swaps of 2 JJ nearly 4 are left, and that is enough for the third: what was locked for the first two is not asked for again (src/takes.rs, put)
+        assert t.wait(lambda: node.has(other) >= 8 * JJ, 180), f'the node finds no blocks: {node.status()}'
         node.mines(True, miner)  # from here on only the swaps move the money of the two
         nim = nimiq_address('mine', own, coin), nimiq_address('other', sender, coin)
         assert nim[0] != nim[1], nim

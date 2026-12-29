@@ -132,15 +132,15 @@ static void kasaAdim(int n) {
   gor(kP1, n == 3 || n == 4);
   gor(kP2, n == 3 || n == 4);
   gor(kGoster, n == 3 || n == 4);
-  for (HWND h : kS) {
-    SetWindowTextW(h, L"");
+  for (HWND h : kS) { // what is typed here can be read: wiped (alanIzsiz)
+    alanIzsiz(h);
     gor(h, n == 2);
   }
   gor(kSec, n == 0 || n == 4);
   gor(kVazgec, n != 5);
-  if (n == 0) MoveWindow(kSec, pw(P, 306), pw(P, KASA_DUGME), pw(P, 206), pw(P, 52), FALSE);
-  else MoveWindow(kSec, pw(P, 544), pw(P, 228), pw(P, 120), pw(P, 40), FALSE);
-  MoveWindow(kVazgec, pw(P, n == 0 ? 532.f : 306.f), pw(P, KASA_DUGME), pw(P, n == 2 ? 200.f : 132.f), pw(P, 52), FALSE);
+  if (n == 0) panelKoy(P, kSec, 306, KASA_DUGME, 206, 52);
+  else panelKoy(P, kSec, 544, 228, 120, 40);
+  panelKoy(P, kVazgec, n == 0 ? 532.f : 306.f, KASA_DUGME, n == 2 ? 200.f : 132.f, 52);
   const wchar_t* const ana[] = {D(L"Yeni cüzdan"), D(L"Yazdım"), D(L"Devam"), D(L"Cüzdanı kur"), D(L"Cüzdanı kur"), D(L"Tamam")};
   SetWindowTextW(kKur, ana[n]);
   SetWindowTextW(kSec, n == 0 ? D(L"24 kelimem var") : D(L"Dosya seç"));
@@ -187,8 +187,8 @@ static void oturumCuzdanGitti(); // talk.h
 static void kasaBittiGoster(const std::wstring& sonuc) { // the result stands in the window, the only button is "Tamam"
   oturumCuzdanGitti();
   kasaSonuc = sonuc;
-  SetWindowTextW(kP1, L"");
-  SetWindowTextW(kP2, L"");
+  alanIzsiz(kP1); // these can be read too, with "show what I typed"
+  alanIzsiz(kP2);
   kasaAdim(5);
   if (ozPencere && odaHazir && ozRenk == 0) {
     odaYerlesim();
@@ -232,7 +232,7 @@ static void kasaKurBas() {
   for (wchar_t& c : neden)
     if (c == L'\r' || c == L'\n') c = L' ';
   if (kasaAyrildi()) // the user left the computer while it worked: emptied here, so that the reason stays
-    for (HWND a : {kP1, kP2}) SetWindowTextW(a, L"");
+    for (HWND a : {kP1, kP2}) alanIzsiz(a);
   kasaDurum();
   kasaPan.durum = D(L"Cüzdan kurulamadı. ") + gorunen(neden);
   panelCiz(kasaPan);
@@ -328,8 +328,7 @@ static LRESULT CALLBACK kasaIslem(HWND h, UINT m, WPARAM w, LPARAM l) {
   case WM_CLOSE: DestroyWindow(h); return 0;
   case WM_DESTROY:
     kelimeSil();
-    for (HWND a : {kP1, kP2, kS[0], kS[1], kS[2]})
-      if (a) SetWindowTextW(a, L"");
+    for (HWND a : {kP1, kP2, kS[0], kS[1], kS[2]}) alanIzsiz(a, true);
     kasaPencere = nullptr;
     kVazgec = nullptr;
     panelKapat(kasaPan);
@@ -368,6 +367,7 @@ static void kasaPenceresiAc() {
   SendMessageW(kP2, EM_SETPASSWORDCHAR, 0x25CF, 0);
   SendMessageW(kP1, EM_LIMITTEXT, 200, 0);
   SendMessageW(kP2, EM_LIMITTEXT, 200, 0);
+  for (HWND a : {kP1, kP2, kS[0], kS[1], kS[2]}) alanIzsiz(a, true); // their whole size from the beginning
   panelGoster(P);
   kasaAdim(tohumDosyasi.empty() ? 0 : 4);
 }

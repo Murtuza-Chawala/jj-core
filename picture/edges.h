@@ -22,11 +22,29 @@ static void taslakVerilen(int renk) { // what was given to a job, and is done, d
   const std::array<int, 3> y = isAlanlari(renk, t.alan, t.sekme);
   t.var = false;
   for (int i = 0; i < 3; i++) {
-    if (y[i] == IS_BITTI) t.alan[i].clear();
+    if (y[i] == IS_BITTI) sil(t.alan[i]);
     t.var |= !t.alan[i].empty(); // of one that still runs: it may come back
   }
   if (renk == 1) formVerilen();
   if (!t.var && (renk != 1 || !formYazili(-1))) t = OdaTaslak{};
+}
+static void gidenBitti(int renk, const std::string& komut) { // a message or a mail has gone, wherever the user is by now: its text stays neither with the job nor with what waits. Only in a field in which it stands again it is seen, and stays until that changes
+  const bool burada = ozPencere && !odaSonuyor && ozRenk == renk; // one that fades is left
+  if (!burada) taslakVerilen(renk);
+  else if (renk == 1) formVerilen();
+  for (OdaIs& s : odaIsler[renk])
+    for (int i = 1; i < 3; i++)
+      if (s.komut == komut && !s.surer && s.soz.empty() && !(burada && s.form == isForm(renk) && alanHam(ozAlan[i]) == s.alan[i])) sil(s.alan[i]);
+  if (!burada || renk != 1 || mesajVar || std::none_of(odaSatirlar.begin(), odaSatirlar.end(), [](const OdaSatir& r) { return r.taslak; })) return;
+  const std::wstring form = odaForm; // the messages have ended while it was on its way: the list was made when its text still waited, and shows it as a draft
+  mesajSatirlari();
+  mesajBosGoster();
+  mesajYenidenAc(form);
+  if (const auto f = formlar.find({formHesap, form}); f != formlar.end() && odaForm != form) { // its row is gone with the draft: that it was sent is said where the user stands now
+    odaSatirEkle(std::exchange(f->second.soz, L""));
+    formVerilen();
+  }
+  odaYenile();
 }
 static void isGeriKoy(int renk, const std::optional<OdaIs>& eski, int no) { // the user said no: it is again as it was, done, if no other one began meanwhile and the text is still the same. no: the room of the press
   if (!eski || std::any_of(odaIsler[renk].begin(), odaIsler[renk].end(), [&](const OdaIs& s) { return s.komut == eski->komut; })) return;
@@ -52,6 +70,7 @@ static void taslakAl() { // the room is left for another one
     SendMessageW(ozAlan[i], EM_GETSEL, (WPARAM)&t.bas, (LPARAM)&t.son);
   }
   odaTaslak[ozRenk] = std::move(t);
+  for (std::wstring& s : t.alan) sil(s); // a short one is still there
   if (ozRenk == 1) formKalir = true;
   taslakVerilen(ozRenk);
 }
@@ -267,7 +286,7 @@ static void akisKare(OdaAkis& A, float e) {
   const float jx = penW / 2.f - x * s, jy = penH / 2.f - y * s;
   auto kat = [&](const OdaCizim& c, float alfa) {
     if (c.katlar.empty()) return;
-    float k = s / oS1;
+    float k = s / c.olcek;
     size_t m = 0;
     while (m + 1 < c.katlar.size() && k < 0.62f) {
       k *= 2;
@@ -310,10 +329,6 @@ static void akisVaris() { // the next colour takes the place of the one that a r
   }
   odaCizimAl(c);
   odaEkran.swap(c.ekran);
-  odaRW = c.rw;
-  odaRH = c.rh;
-  oRx = c.rx;
-  oRy = c.ry;
 }
 static void sahneGecirgen(bool evet) { // during the way nothing below the stage gets a click that was meant for a room
   if (!sahne) return;
@@ -404,9 +419,8 @@ static bool gecOlur(bool onde) { // onde: only if the room itself has the keys, 
   return !secimSuruyor && (denemeKay ? !denemeArkada : GetForegroundWindow() == ozPencere);
 }
 static bool baskaEkran() { // the room was made for a screen that is not there any more, or has another size by now
-  MONITORINFO mi{};
-  mi.cbSize = sizeof mi;
-  if (!GetMonitorInfoW(MonitorFromPoint(POINT{merkezX, merkezY}, MONITOR_DEFAULTTONEAREST), &mi)) return false;
+  MONITORINFO mi;
+  if (!odaEkrani(mi)) return false; // of the room, not of the picture: that one can be put on another screen meanwhile
   const RECT &r = mi.rcMonitor, o{penX, penY, penX + penW, penY + penH};
   return !EqualRect(&r, &o);
 }
@@ -442,6 +456,7 @@ static bool odaGec(int renk, bool anaHesap = false) { // anaHesap: to the boxes 
     A.cizim[0].ekran.swap(odaEkran);
     A.cizim[0].qx = odaQx;
     A.cizim[0].qy = odaQy;
+    A.cizim[0].olcek = odaKatOlcek;
     A.hazir[0] = 1;
     std::vector<uint32_t>().swap(odaDiger);
     std::vector<uint32_t>().swap(odaSecili);
@@ -473,6 +488,73 @@ static bool odaGec(int renk, bool anaHesap = false) { // anaHesap: to the boxes 
   odaPanelBirak();
   odaSondur();
   return true;
+}
+
+static void kartYerles();
+static void odaYeniEkran() { // the screen has another size: the open room is laid out anew where it stands. Its windows stay, and with them what was typed, the password, the open conversation, and the work that is waited for
+  const double t0 = simdiMs();
+  const int kw = bulanikEn(penW), kh = bulanikEn(penH);
+  const KonusmaYeri okunan = konusmaYeriAl();
+  const bool acik = odaAcikSatir >= 0 && !konusmaAcik();
+  auto ustHarf = [] { return SendMessageW(ozCikti, EM_LINEINDEX, SendMessageW(ozCikti, EM_GETFIRSTVISIBLELINE, 0, 0), 0); };
+  if (acik)
+    if (const LRESULT u = ustHarf(); odaOkunan < 0 || u != odaOkunanUst) odaOkunan = u; // else nobody has moved it since the last time: taken from the line again and again it would creep upwards
+  odaEkranBul(true);
+  odaSahneOlc(false);
+  odaBulanik = std::make_shared<const std::vector<float>>(bulanikUydur(*odaBulanik, kw, kh, bulanikEn(penW), bulanikEn(penH)));
+  odaEkran = odaBoya(ozRenk, *odaBulanik, penW, penH);
+  sahnePx = nullptr;
+  DeleteDC(sahneDC);
+  DeleteObject(sahneBmp);
+  sahneBmp = odaYuzey(sahneDC, sahneW, sahneH, &sahnePx);
+  DeleteDC(odaDC);
+  DeleteObject(odaBmp);
+  odaBmp = odaYuzey(odaDC, penW, penH, &odaPx);
+  SetWindowPos(ozPencere, nullptr, penX + denemeKay, penY, penW, penH, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
+  const HFONT y0 = odaYazi, c0 = odaCiktiYazi;
+  odaYaziKur();
+  for (HWND c = GetWindow(ozPencere, GW_CHILD); c; c = GetWindow(c, GW_HWNDNEXT))
+    if (const HFONT f = (HFONT)SendMessageW(c, WM_GETFONT, 0, 0); f == y0 || f == c0) SendMessageW(c, WM_SETFONT, (WPARAM)(f == y0 ? odaYazi : odaCiktiYazi), FALSE);
+  DeleteObject(y0);
+  DeleteObject(c0);
+  KillTimer(ozPencere, 2);
+  kenarSifir();
+  odaIpucu.clear();
+  odaIpucuYeri = RECT{0, 0, 0, 0};
+  odaIpucuUc = -1;
+  odaIsikEski.clear();
+  odaKalip();
+  odaYerlesim();
+  odaCizgiKoy();
+  MoveWindow(ozCikti, odaCiktiYeri.left, odaListeUst(), odaCiktiYeri.right - odaCiktiYeri.left, odaCiktiYeri.bottom - odaListeUst(), FALSE);
+  odaZeminKur();
+  if (konusmaAcik()) konusmaYerles(okunan);
+  if (acik) {
+    odaAcikYerles();
+    SendMessageW(ozCikti, EM_LINESCROLL, 0, SendMessageW(ozCikti, EM_LINEFROMCHAR, odaOkunan, 0) - SendMessageW(ozCikti, EM_GETFIRSTVISIBLELINE, 0, 0));
+    odaOkunanUst = ustHarf();
+  }
+  kartYerles();
+  odaYenile();
+  const double son = simdiMs();
+  odaYeniAra = odaYeniAra > 0 && son - odaYeniSon < 5000 ? std::min(odaYeniAra * 2, 2000.) : 250;
+  odaYeniSon = son;
+  odaYerBak = son + 3000;
+  if (oS1 > odaKatOlcek * 1.02f) odaKeskinKur(); // until it is there the web is drawn from the smaller one
+  gunluk("oda yeni ekrana kuruldu: %dx%d, %.0f ms", penW, penH, simdiMs() - t0);
+}
+static void odaEkranSaat() { // with each frame of the open room, also while work is waited for
+  if (baskaEkran()) { // the first change is followed at once. If Windows says something else each time, the room does not lay itself out without end: it waits longer and longer, and still comes to the last answer
+    if (simdiMs() - odaYeniSon >= odaYeniAra) odaYeniEkran();
+    return;
+  }
+  if (odaKeskinGeldi.exchange(false)) {
+    odaZeminKur();
+    odaYenile();
+  }
+  RECT r;
+  if (simdiMs() < odaYerBak && GetWindowRect(ozPencere, &r) && (r.left != penX + denemeKay || r.top != penY || r.right - r.left != penW || r.bottom - r.top != penH)) // Windows has cut or moved it by itself
+    SetWindowPos(ozPencere, nullptr, penX + denemeKay, penY, penW, penH, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 // ---- the edges

@@ -129,7 +129,7 @@ fn public_allowed(method: &str, full_path: &str) -> bool {
     let path_ = full_path.split('?').next().unwrap_or("");
     match method {
         "GET" => matches!(path_, "/metrics" | "/metrics.json" | "/tip" | "/rules" | "/time" | "/confirmed" | "/status" | "/binds" | "/bind-tombs" | "/peers" | "/pending" | "/finality-votes" | "/votes-of" | "/sites" | "/name-list" | "/mailboxes" | "/mailboxes-stamped" | "/mail-summary" | "/mail-ids" | "/mail-fetch" | "/offers" | "/offers-all" | "/offers-trace" | "/takes-all" | "/takes-trace")
-            || ["/block/", "/blocks/", "/bind/", "/name/", "/names/", "/seq/", "/probe-list/", "/balance/", "/swap/", "/swaps/", "/takes/", "/mail/", "/envelope/", "/file/", "/site/", "/site-proof/", "/mailbox-of/", "/binds-by-address/"].iter().any(|o| path_.starts_with(o)),
+            || ["/block/", "/blocks/", "/bind/", "/name/", "/names/", "/seq/", "/pending/", "/probe-list/", "/balance/", "/swap/", "/swaps/", "/takes/", "/mail/", "/envelope/", "/file/", "/site/", "/site-proof/", "/mailbox-of/", "/binds-by-address/"].iter().any(|o| path_.starts_with(o)),
         "POST" => matches!(path_, "/peer" | "/block" | "/finality" | "/vote" | "/evidence" | "/tx" | "/file" | "/site" | "/mailbox-of" | "/mail" | "/envelope" | "/offer" | "/take"),
         _ => false,
     }
@@ -2299,6 +2299,7 @@ impl Node {
                 }
                 if let Some(a) = part("/binds-by-address/", 88) { return j(200, json!(self.binds.iter().filter(|(_, b)| b.address == a && self.bind_usable(b)).map(|(i, _)| i).collect::<Vec<_>>())); }       // names bound to this JJ address (to show the sender's name)
                 if let Some(a) = path_.strip_prefix("/balance/") { return self.balance_of(a); }
+                if let Some(a) = path_.strip_prefix("/pending/") { return self.waiting_of(a); }
                 if let Some(x) = path_.strip_prefix("/swap/") { return self.lock_of(x); }
                 if let Some(a) = path_.strip_prefix("/swaps/") { return self.locks_of(a); }
                 if let Some(a) = part("/probe-list/", 88) { return j(200, self.z.probe_view(a).json()); }

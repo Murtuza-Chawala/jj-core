@@ -1,5 +1,5 @@
 //! `GET /balance/<address>`: the balance and the next sequence number of one address. Its size does not depend on the number of addresses,
-//! unlike the lists in `/status` and `/confirmed`.
+//! unlike the lists in `/status` and `/confirmed`. `GET /pending/<address>`: what of this address waits here.
 use super::*;
 
 impl Node {
@@ -18,6 +18,11 @@ impl Node {
         let has = |d: &State| d.balance.get(address).copied().unwrap_or(0);
         let (height, last) = self.confirmed_state();
         own_only(j(200, json!({ "yukseklik": self.height(), "bakiye": has(self.z.state()), "sira": self.seq(address), "kilitYuksekligi": height, "kesin": last.map(|d| has(d)) })))
+    }
+    /// All waiting transactions that this address has signed, in the order of the queue; `/pending` shows the first 500 of everybody's
+    pub(super) fn waiting_of(&self, address: &str) -> Reply {
+        if !is_address(address) { return error("address"); }
+        j(200, json!(self.z.pending.iter().filter(|t| t["gon"].as_str() == Some(address)).collect::<Vec<_>>()))
     }
 }
 
@@ -67,6 +72,100 @@ mod tests {
             assert_eq!(get(&mut d, &format!("/balance/{}", bad)), (400, json!({ "hata": "address" })), "{:?}", bad);
         }
         assert_eq!(get(&mut d, &format!("/balance/{}?x=1", a.address)).0, 200);
+    }
+    /// The block after `parent` with these transactions, built by a node that has nothing else
+    fn block(d: &Node, parent: &str, list: &[Value]) -> Value {
+        let mut z = Chain::new_(d.z.config.clone());
+        let mut path_ = Vec::new();
+        let mut h = parent.to_string();
+        while h != d.z.root { let b = d.z.block(&h).unwrap(); h = b["onceki"].as_str().unwrap().into(); path_.push(b); }
+        for b in path_.iter().rev() { z.add_block(b, i64::MAX).unwrap(); }
+        for t in list { assert_eq!(z.add_tx(t), None); }
+        let (mut b, work) = z.candidate(&"0".repeat(88), 200, local_time());
+        find_work(&mut b, work, 1, 0, u64::MAX).unwrap();
+        b
+    }
+    /// The votes of the members bring the tip back to a block that was left for a heavier branch, and another transaction has come into the place of the waiting one: what is handed in
+    /// next is held against the state after that one, not against the one of before
+    #[test]
+    fn a_tip_that_comes_back_does_not_bring_back_what_was_counted() {
+        let mut d = test_node(mpsc::channel().0);
+        let (a, b, m) = (crate::wallet::account_from_seed([1; 32]), Identity::new_(), Identity::new_());
+        d.z.config.finality_members = vec![m.address.clone()];
+        let pay = |amount: i64, seq: i64| a.signed(vec![("tur", json!("para")), ("gon", json!(a.address)), ("al", json!(b.address)), ("miktar", json!(amount)), ("ucret", json!(MIN_FEE)), ("sira", json!(seq))]);
+        for _ in 0..2 { mine(&mut d, &a.address); }
+        let (fork, has) = (d.z.tip.clone(), d.z.state().balance[&a.address]);
+        let first = block(&d, &fork, &[]);
+        d.z.add_block(&first, i64::MAX).unwrap();
+        let (small, large) = (pay(1, 0), pay(has - 10 * MIN_FEE, 0));
+        assert_eq!(d.z.add_tx(&small), None);
+        let mut top = fork;
+        for list in [vec![large.clone()], vec![]] {
+            let x = block(&d, &top, &list);
+            d.z.add_block(&x, i64::MAX).unwrap();
+            top = x["hash"].as_str().unwrap().into();
+        }
+        assert_eq!((&d.z.tip, d.z.pending.len()), (&top, 0));
+        let h = first["hash"].as_str().unwrap();
+        assert!(d.z.finality(h, &json!([{ "adres": m.address, "imza": m.sign_(format!("kilit|{}", h).as_bytes()) }])));
+        assert_eq!((d.z.tip.as_str(), &d.z.pending), (h, &vec![large]));
+        assert_eq!(d.z.add_tx(&pay(20 * MIN_FEE, 1)), Some("balance"));
+        assert_eq!(d.z.add_tx(&pay(MIN_FEE, 1)), None);
+    }
+    /// Another transaction takes the number of a waiting one, in a block on the tip and in a heavier branch: at once, without anything new being handed in, the waiting
+    /// one is in no list and does not count for the next number
+    #[test]
+    fn a_waiting_transaction_whose_number_is_used_is_gone_with_the_block() {
+        let mut d = test_node(mpsc::channel().0);
+        let (a, b) = (crate::wallet::account_from_seed([1; 32]), Identity::new_());
+        let pay = |amount: i64, seq: i64| a.signed(vec![("tur", json!("para")), ("gon", json!(a.address)), ("al", json!(b.address)), ("miktar", json!(amount)), ("ucret", json!(MIN_FEE)), ("sira", json!(seq))]);
+        let shows = |d: &mut Node| {
+            let (all, own, seq) = (get(d, "/pending").1, get(d, &format!("/pending/{}", a.address)).1, get(d, &format!("/seq/{}", a.address)).1["sira"].as_i64().unwrap());
+            assert_eq!(all, own);
+            assert_eq!(of(d, &a.address)["sira"], seq);
+            (own.as_array().unwrap().clone(), seq)
+        };
+        for _ in 0..2 { mine(&mut d, &a.address); }
+        let (first, second, third, other) = (pay(5, 0), pay(6, 1), pay(7, 2), pay(9, 0));
+        for t in [&first, &second, &third] { assert_eq!(d.z.add_tx(t), None); }
+        assert_eq!(shows(&mut d), (vec![first.clone(), second.clone(), third.clone()], 3));
+        let fork = d.z.tip.clone();
+        // the tip grows by a block with another transaction of the first number
+        let grown = block(&d, &fork, &[other.clone()]);
+        d.z.add_block(&grown, i64::MAX).unwrap();
+        assert_eq!(shows(&mut d), (vec![second.clone(), third.clone()], 3));
+        // a heavier branch without it: it comes back, before those that follow it
+        let empty = block(&d, &fork, &[]);
+        d.z.add_block(&empty, i64::MAX).unwrap();
+        let next = block(&d, empty["hash"].as_str().unwrap(), &[]);
+        d.z.add_block(&next, i64::MAX).unwrap();
+        assert_eq!(d.z.tip, next["hash"]);
+        assert_eq!(shows(&mut d), (vec![other.clone(), second.clone(), third.clone()], 3));
+        // and one with the first and another second in its blocks: only the third still has a number of its own
+        let mut top = fork;
+        for list in [vec![first], vec![pay(8, 1)], vec![]] {
+            let b = block(&d, &top, &list);
+            d.z.add_block(&b, i64::MAX).unwrap();
+            top = b["hash"].as_str().unwrap().into();
+        }
+        assert_eq!(d.z.tip, top);
+        assert_eq!(shows(&mut d), (vec![third], 3));
+    }
+    #[test]
+    fn what_waits_of_one_address_is_shown_whole() {
+        let mut d = test_node(mpsc::channel().0);
+        let (a, b, none) = (crate::wallet::account_from_seed([1; 32]), crate::wallet::account_from_seed([2; 32]), Identity::new_().address);
+        for x in [&a, &b] { mine(&mut d, &x.address); }
+        let pay = |x: &crate::wallet::Account, seq: i64| x.signed(vec![("tur", json!("para")), ("gon", json!(x.address)), ("al", json!(none)), ("miktar", json!(1)), ("ucret", json!(MIN_FEE)), ("sira", json!(seq))]);
+        for i in 0..500 { assert_eq!(d.z.add_tx(&pay(&a, i)), None); }
+        let own = [pay(&b, 0), pay(&b, 1)];
+        for t in &own { assert_eq!(d.z.add_tx(t), None); }
+        assert!(get(&mut d, "/pending").1.as_array().unwrap().iter().all(|t| t["gon"] == a.address.as_str()), "the list for everybody ends before them");
+        assert_eq!(get(&mut d, &format!("/pending/{}", b.address)), (200, json!(own)));
+        assert_eq!(get(&mut d, &format!("/pending/{}", a.address)).1.as_array().unwrap().len(), 500);
+        assert_eq!(get(&mut d, &format!("/pending/{}", none)), (200, json!([])), "one who only receives");
+        for bad in ["", "x", &a.address.to_uppercase()] { assert_eq!(get(&mut d, &format!("/pending/{}", bad)), (400, json!({ "hata": "address" })), "{:?}", bad); }
+        for port in ["main", "public"] { assert_eq!(http(port, "GET", &format!("/pending/{}", none), &[("Host", "127.0.0.1:7801")], "").0, 200, "{}", port); }
     }
     #[test]
     fn the_answer_does_not_grow_with_the_number_of_addresses() {

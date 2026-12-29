@@ -1284,9 +1284,6 @@ impl BlockTree for Chain {
 fn txs(b: &Value) -> &[Value] {
     b.get("txler").and_then(|t| t.as_array()).map(|v| v.as_slice()).unwrap_or(&[])
 }
-fn signing_key_of(t: &Value) -> String {
-    t.get("imza").map(|v| v.to_string()).unwrap_or_else(|| "undefined".into())
-}
 /// Root of a network. "0" on the unnamed (first) network; the hash of the name on a named one. Since the first block's `onceki` field
 /// is part of the block hash, the chains of two networks never meet: a block of one is rejected on the other with "unknown-parent".
 pub fn root_hash(network: Option<&str>) -> String {
@@ -1822,21 +1819,29 @@ impl Chain {
         (left, entered)
     }
     fn switch_tip_inner(&mut self, h: &str) {
-        let (prev, entered): (String, HashSet<String>) = (self.blocks[h].prev.text(), self.block(h).map_or_else(HashSet::new, |b| txs(&b).iter().map(signing_key_of).collect()));
-        if prev == self.tip {                         // common case: the chain grew by one block
+        if self.blocks[h].prev.text() == self.tip {                         // common case: the chain grew by one block
             self.tip = h.to_string();
-            if !entered.is_empty() { self.pending.retain(|t| !entered.contains(&signing_key_of(t))); }
-            return;
+            return self.drop_used();
         }
         // only the two branches above their last common block: a transaction below it can be neither in the queue nor in the branch that is left
         // (its sequence number is used up there)
-        let (old, new_) = self.branches_to(h);
+        let (old, _) = self.branches_to(h);
         let mut list: Vec<Value> = old.iter().rev().flat_map(|x| self.block(x).map_or_else(Vec::new, |b| txs(&b).to_vec())).collect();   // txs left on the abandoned fork go back to the queue, lowest block first, so that a sender's sequence numbers stay in order
-        let input: HashSet<String> = new_.iter().flat_map(|x| self.block(x).map_or_else(Vec::new, |b| txs(&b).iter().map(signing_key_of).collect())).collect();
         list.append(&mut self.pending);
-        list.retain(|t| !input.contains(&signing_key_of(t)) && plain_numbers(t));          // as in `add_tx`
+        list.retain(plain_numbers);          // as in `add_tx`
         self.tip = h.to_string();
         self.pending = list;
+        self.drop_used();
+    }
+    /// After every change of the tip: a transaction whose sequence number is used on this chain leaves the queue, whether it is the one in the block or another one
+    /// took its number. So `/pending` shows none whose number is gone, and `/seq` counts none. What else keeps one out of the next block, `check_queue` finds
+    /// when the next transaction is handed in; that costs a copy of the state and is not done here.
+    fn drop_used(&mut self) {
+        // the tip can come back to an earlier one with another transaction in the place of one: same tip, same count, another state
+        self.queue = None;
+        let Some(d) = self.states.get(&self.tip) else { return };
+        let next = |a: &str| d.seq.get(a).copied().unwrap_or(0);
+        self.pending.retain(|t| full(t.get("sira")).zip(text(t.get("gon"))).map_or(false, |(n, a)| n >= next(a)));
     }
     /// Block finality: a block is finalized once more than two thirds of the members have signed. `sigs`: [{ adres, imza }]
     pub fn finality(&mut self, h: &str, sigs: &Value) -> bool {

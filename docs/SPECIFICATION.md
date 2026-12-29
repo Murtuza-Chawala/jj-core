@@ -890,6 +890,7 @@ HTTP with JSON bodies, between nodes inside the encrypted transport of PROTOCOL.
 | `GET /rules` | the rules file |
 | `GET /time` | `{ "saat": <UNIX ms>, "version": <text>, "needed": <ms> or null }` |
 | `GET /peers`, `GET /pending` | array of addresses; array of waiting transactions (at most 500) |
+| `GET /pending/<address>` | array of all waiting transactions of this sender, in the order of the queue |
 | `GET /finality-votes?after=<height>` | the newest final blocks of section 15 above the height with their signatures, at most 4: `[{ "ozet", "yukseklik", "imzalar": [{ "adres", "imza" }] }]` |
 | `GET /votes-of?voter=<address>` | `oy` records of one voter, at most 64 |
 | `GET /probe-list/<address>` | what a prober needs for its next record (PROTOCOL.md, "Prober records") |

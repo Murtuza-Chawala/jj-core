@@ -152,6 +152,7 @@ ALLOW = {
     'ozPencere ozParola ozAlan ozRenk odaNo OZELLIK odaSekme odaDurumYazi odaIste odaIsteNo panelAlanEski tepsiUzerinde': 'likewise',
     'odaBekci masaBekci kapiBekci kasaBekci': 'whether the user has left the computer: a password field is then emptied, nothing else',
     'odaSonucSoz odaIsimListe odaYine isimBiten': 'what stands below the button and which name the list is read again for: shown afterwards, never signed',
+    'isimAcik': 'what is said about a purchase that has ended and which the node had not shown by then, and what is said once the list has the name: written by the thread of that purchase after the wallet program has ended (isimAlVe), so after its yes, and read only for the sentence in the room (isimSonucAl)',
     'isimSuruyor isimKilit isimSonuc isimAdi paraYolda kapanIs kapanDevir kapanGec kapanAg kapanEvet kapanYazi onaySira': 'the name that is being bought, how many questions there were, the money on its way, and the question before that is cut off',
     'yarimlar yarimYer yarimYeni yarimKilit yarimYazildi yarimOkunan yarimIstek': 'what became of an earlier purchase of the name, read for the place that is approved: it can add a warning to the question, and choose the way that locks no deposit',
     'yarimBizim isimYol isimSayfa isimBakar': 'that no notice comes about a purchase of this run, and how far a purchase is: shown afterwards',
@@ -165,7 +166,7 @@ ALLOW = {
     'ucretKapali onayKapali sorKapali': 'the room that a question has switched off, to be switched on when it ends',
     'odaHazir denemeOne': 'whether a room stands there: it gets the keys when the question is over',
     'isimSuruyor isimKilit isimSonuc isimAdi paraYolda kapanIs kapanDevir kapanGec kapanAg kapanEvet kapanYazi kapanKur': 'the name that is being bought, the money on its way, and the question before that is cut off',
-    'ana ornek calisiyor ingilizce denetim denemeKay denemeEvet denemeSure denemeDpi': 'the program: its main window, its language, and the switches of the check build',
+    'ana ornek calisiyor ingilizce denetim denemeKay denemeEvet denemeSure denemeDpi denemeEkran denemeEkran2 denemeEkranYok denemeCalisma': 'the program: its main window, its language, and the switches of the check build',
 }
 ALLOW = set(' '.join(ALLOW).split())
 # one function, one variable: read for something that is no part of what is agreed to
@@ -184,6 +185,7 @@ ONLY = {
     ('ayarYolu', 'agKlasor'): 'the check build',
     ('odaSusYazi', 'agAciliyor'): 'why the node does not answer: can only refuse', ('odaSusYazi', 'agAcilamadi'): 'the same',
     ('takasOkut', 'agVar'): 'reads again only while a node answers',
+    ('alanIzsiz', 'alanDolar'): 'a field is wiped: keeps back only that its letters were written over',
 }
 # a variable that a function keeps from one call to the next: what was read for one place could be shown for another
 KEPT = {
@@ -204,6 +206,7 @@ PASS = {
     'oturumOnce': 'only ends what was open before a reading, and counts', 'oturumArdindan': 'only for messages: after the work, opens the process that stays open, for exactly the place it is given (moSaat ends it when that is another one)',
     'oturumIsi': 'gives the reading or the message to the process that was opened for exactly the place it is given (moAcik compares it), with the full address it is given; what it says goes to the room, which is looked at itself', 'oturumVar': 'only compares the place with that of the open process', 'konusmaAdresi': 'whether anything in the form was written by the user, or only put there by an open conversation', 'mesajEkle': 'shows a message that has gone in its conversation', 'mesajSonucu': 'reads what the wallet program says about a message that was sent', 'kutuBasla': 'what counts as read in the inbox', 'kutuOkundu': 'the same', 'kapatSur': 'the same as kapat, after a yes', 'kapat': 'closes the picture. It reads which node belongs to it and asks whether that one is to stop: that window (kapanPenceresi) is looked at itself', 'agGec': 'goes to another network: asks by itself (klasorIzni)', 'agListeBak': 'reads the list of networks again for the next menu', 'kasaPenceresiAc': 'opens the window of the wallet, which is looked at itself',
     'kasaBittiGoster': 'after the wallet is made: its result, and the list of the wallet room read again for the present place', 'odaYenile': 'draws the whole room again, with what the picture knows at this moment (node, mining, lists). What stands below its password is parolaYeriYazi, and that is looked at itself', 'odaYerlesim': 'places the fields',
+    'gidenBitti': 'after a message or a mail has gone: wipes its text where it still waits, and makes the list of the room again',
     'odaBitti': 'after the work: its result. The list beside it is then read again for the present place, which can be another one than that of the work', 'odaTusu': 'a key in a room beside the question: it goes there or nowhere, and answers nothing', 'odaKalanVer': 'the same, in a room that was left: only a sentence', 'kazmaBak': 'after the work: the numbers about mining', 'jjnetKomutu': 'the path of jjnet, and in the check build another one', 'kendiBul': 'which node belongs to the picture, and whether it runs: the question that follows (klasorIzni) is about its folder and is looked at itself', 'cuzdanKaydi': 'writes the log', 'yerlestir': 'where a window opens',
     'klasorBilgisi': 'asks jjnet what the folder that is given will do. It follows the folder and keeps the answer until a file in it changes; it reads nothing about the network that is listened to',
     'hataTurkce': 'turns a sentence of the wallet program, which has ended by then, into the user\'s language. If the wallet says that no node answers it names the port of the node that is listened to now, which can be another one than the wallet asked: a hint beside a failure, never part of what is agreed to',

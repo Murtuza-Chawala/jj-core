@@ -109,11 +109,14 @@ static bool takasHazir = false, takasIlanVar = false, takasIlanOkunuyor = false,
 // What was wished for (to close, another network, the setup) and the questions about it that were answered with yes: they count until it is done or given up, whichever question comes next
 static bool takasBirak = false; // the locked swap
 static int kapanEvet = 0;       // the work that runs (surenIs)
+static std::wstring kapanYazi;  // the texts of which it was said that they may go
 struct KapanSoz { // carries them over the end of the window that asked
   const int evet = kapanEvet;
   const bool birak = takasBirak, kur = kapanKur;
+  const Silinen<std::wstring> yazi{kapanYazi.c_str(), kapanYazi.size()};
   void geri() const {
     kapanEvet = evet;
+    kapanYazi = yazi;
     takasBirak = birak;
     kapanKur = kur;
   }
@@ -766,7 +769,7 @@ static void takasCizim(Panel& P, Gdiplus::Graphics& g) {
     d = takasSorun == "node" ? D(L"JJ düğümün şu an cevap vermiyor. Kendiliğinden yeniden denenecek.")
                              : D(L"Bu tur tamamlanamadı. Kendiliğinden yeniden denenecek.");
   if ((takasG == TG_ILANLAR || takasG == TG_TAKASLAR) && !takasYaz) {
-    yaz(D(L"Kasa parolan (masa açılırken bir kez sorulur, saklanmaz)"), fK, 55, 634, 600, 22, true);
+    yaz(D(L"Kasa parolan (masa açılırken bir kez sorulur, diske yazılmaz)"), fK, 55, 634, 600, 22, true);
     panelGirdiKutu(P, g, 56, 420, 658);
   }
   if (!d.empty()) {
@@ -813,6 +816,7 @@ static void takasKur(TakasGorunum yeni) {
     c = s;
   }
   takasYer.clear();
+  P.yer.clear();
   HWND odak = nullptr;
   auto alan = [&](int n, DWORD st, float x, float y) {
     takasA[n] = panelGirdi(P, WS_TABSTOP | st, TK_A1 + n, x, x == 456 ? 844.f : 420.f, y);
@@ -1384,6 +1388,7 @@ static LRESULT CALLBACK takasIslem(HWND h, UINT m, WPARAM w, LPARAM l) {
 static void takasAc() {
   haberGeri(HB_SORU | HB_TAKAS | HB_UYARI);
   if (takasPencere) {
+    panelYeniEkran(takasPan); // it can have been hidden while the screen changed
     ShowWindow(takasPencere, denemeKay ? SW_SHOWNA : SW_SHOW);
     if (!denemeKay) SetForegroundWindow(takasPencere);
     if (!takasSoru.empty() && takasG == TG_ILANLAR) takasKur(TG_TAKASLAR);

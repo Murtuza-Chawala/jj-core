@@ -454,9 +454,9 @@ fn heavier_fork_wins_even_if_shorter_and_double_spend_follows_the_winner() {
     assert_eq!((bal(&z, &a), bal(&z, &c), bal(&z, &d), bal(&z, &e)), (4 * UNIT - MIN_FEE, 0, UNIT, 0));
     let sum: i64 = z.state().balance.values().sum();
     assert_eq!(z.state().supply, sum);
-    // the abandoned fork's txs are back in the queue; the double spend cannot enter a block any more, the other tx can
+    // of the abandoned fork's txs the one that can still enter a block is back in the queue; the double spend cannot, its number is used
     let in_queue = |z: &Chain, t: &Value| z.pending.iter().any(|x| x["imza"] == t["imza"]);
-    assert!(in_queue(&z, &to_c) && in_queue(&z, &side) && !in_queue(&z, &to_d));
+    assert!(!in_queue(&z, &to_c) && in_queue(&z, &side) && !in_queue(&z, &to_d));
     let (cand, _) = z.candidate(&m.address, 200, 0);
     let picked: Vec<&Value> = cand["txler"].as_array().unwrap().iter().map(|t| &t["imza"]).collect();
     assert_eq!(picked, vec![&side["imza"]]);
@@ -466,7 +466,7 @@ fn heavier_fork_wins_even_if_shorter_and_double_spend_follows_the_winner() {
     assert_eq!(z.blocks[&a8].work(), Some(16));
     assert_eq!((z.tip.clone(), z.work_at(&a8)), (a8.clone(), 416.0));
     assert_eq!((bal(&z, &a), bal(&z, &c), bal(&z, &d), bal(&z, &e)), (4 * UNIT - MIN_FEE, UNIT, 0, UNIT));
-    assert!(in_queue(&z, &to_d) && !in_queue(&z, &to_c) && !in_queue(&z, &side));
+    assert!(!in_queue(&z, &to_d) && !in_queue(&z, &to_c) && !in_queue(&z, &side));
     assert_eq!(z.add_tx(&to_d), Some("seq"), "the double spend is dead on this fork too");
 }
 

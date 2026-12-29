@@ -568,10 +568,10 @@ def its_own_rules():
     out = work / 'self.txt'
     for language in ('tr', 'en'):  # whatever the language of this computer is
         out.unlink(missing_ok=True)
-        code, _ = picture(1, '--dil', language, '--kendini-dene', out, seconds=600)
+        code, _ = picture(1, '--dil', language, '--kendini-dene', out, seconds=900)  # about 420 s before the trials that look through the memory; this is for one that hangs
         text = out.read_text(encoding='utf-8', errors='replace') if out.exists() else 'the option does not exist'
         print(next((x for x in text.splitlines() if x.startswith('ok: it took')), 'how long it took is not known'))
-        check(f'its own rules ({language})', code == 0 and text.endswith('all ok\n'), f'{code} ' + '\n'.join(x for x in text.splitlines() if not x.startswith('ok')))
+        check(f'its own rules ({language})', code == 0 and text.endswith('all ok\n'), f'{code} ' + '\n'.join(x for x in text.splitlines() if not x.startswith('ok')) + ('' if text.endswith('all ok\n') else '\nthe last line it wrote: ' + (text.splitlines() or [''])[-1]))
         # what waited in a room there (akisDene), and the password that was typed beside it
         files = [f for f in work.rglob('*') if f.is_file() and f.suffix != '.exe']  # the program itself holds these marks
         held = [f'{f.name}: {x}' for f in files for x in ('mektup-7f3', 'taslak-7f3', 'parola-7f3') if any(x.encode(c) in f.read_bytes() for c in ('utf-8', 'utf-16-le'))]
@@ -1104,19 +1104,24 @@ def a_name_in_four_steps():
     make_wallet()
     rules = {'network': NET, 'minFee': 100000, 'feeHeight': 1, 'nameCommitHeight': 1, 'transferHeight': 1}
     ours, second, kept, sent = wallet('address', '0').stdout.decode().strip(), wallet('address', '1').stdout.decode().strip(), work / 'name-commits.json', work / 'sent.txt'
+    in_list = work / 'in-list.txt'
     theirs, looks = looks_like(ours), []
     check('somebody else is somebody whose address looks like ours', len(theirs) == len(ours) and theirs[:-8] == ours[:-8] and theirs != ours, theirs)
     SENT = 'step 2/2: abcde.jj revealed (1,00 JJ burned, processed in the next block). Your page: x'
     STEPS = ['step 1/2: commitment for abcde.jj sent (fee 0,001 JJ, deposit 1,00 JJ locked); the name stays hidden until it is 3 blocks deep', 'commitment mined in block 8; waiting for 2 more block(s)...', 'commitment is 3 blocks deep (block 8)', SENT]
     SEEN = [y for k, x in enumerate(STEPS) for y in (f'>isim sayfasi: hal 1, adim {k},', x)]  # each line comes when the one before it stands in the room
 
-    def go(steps, lines, owner, code=0, wait=1, after=1, before=(None, 999), ends=(999,), listed=('You have no name yet. Register one: name-register <name>',), unfinished=(), language='tr', options=(), seconds=90, grow=2, handed=False):
-        """lines: of name-register, `wait` seconds between them. owner: whom the node names, from the look `after` on that follows the purchase; before: whom until then, and its last block; ends: the last block at one look after the other. listed: the list of names. grow: seconds for a block. handed: the node has the registration, whatever the wallet program ends with"""
+    def go(steps, lines, owner, code=0, wait=1, after=1, before=(None, 999), ends=(999,), listed=('You have no name yet. Register one: name-register <name>',), unfinished=(), language='tr', options=(), seconds=90, grow=2, handed=False, burst=False, later=()):
+        """lines: of name-register, `wait` seconds between them. owner: whom the node names, from the look `after` on that follows the purchase; before: whom until then, and its last block; ends: the last block at one look after the other. listed: the list of names. grow: seconds for a block. handed: the node has the registration, whatever the wallet program ends with. burst: nine blocks come within four seconds when it was handed over. later: the list of names from two blocks after the sixth look on; with () it stays as it is"""
         began = time.time()
         looks.clear()
 
         def answers(h, path, body):
             tall = 41 + int((time.time() - began) / grow)
+            if burst and sent.exists():
+                tall += min(9, int((time.time() - sent.stat().st_mtime) * 9 / 4))
+            if later and len(looks) >= 6 and tall >= looks[5] + 2:
+                in_list.touch()
             if path.startswith('/name/'):
                 if not sent.exists():
                     return name_record(path, *before)
@@ -1137,7 +1142,7 @@ elif False:""", 1).replace("    time.sleep(0 if job[0] in", f"""    if job[0] ==
         print({waits!r})
         sys.exit(0)
     if job[0] == 'names':
-        print({chr(10).join(listed)!r})
+        print({chr(10).join(later)!r} if __import__('os').path.exists({str(in_list)!r}) else {chr(10).join(listed)!r})
         sys.exit({int(listed[0].startswith('ERROR'))})
     if job[0] == 'name-register':
         say({list(lines)!r}, {wait})
@@ -1146,6 +1151,7 @@ elif False:""", 1).replace("    time.sleep(0 if job[0] in", f"""    if job[0] ==
         sys.exit({code})
     time.sleep(0 if job[0] in""", 1))
         sent.unlink(missing_ok=True)
+        in_list.unlink(missing_ok=True)
         kept.unlink(missing_ok=True)
         if unfinished:
             kept.write_text('{}')
@@ -1175,6 +1181,15 @@ elif False:""", 1).replace("    time.sleep(0 if job[0] in", f"""    if job[0] ==
             code, log, pages = go('isim:abcde;isimson:40000;bekle:3000', STEPS, None, wait=0, language=language)
             check(f'the node never names an owner: what was sent is said, and that it is not seen ({language})', code == 0 and pages[-1]['hal'] == '2' and unseen in pages[-1]['soz'] and soon not in pages[-1]['soz'] and mine not in log, f'{code} {pages[-1:]} {log[-900:]}')
             check(f'and it was asked with each of five more blocks, once ({language})', len(looks) == 6 and 4 <= looks[-1] - looks[0] <= 6 and len(set(looks)) >= 5, str(looks))  # the picture hears of a block a little after the node has it: two looks can fall into one
+            # nine blocks within four seconds, from a node that was ahead: the registration is in none of them, but in the first one after them
+            code, log, pages = go('isim:abcde;isimson:40000', STEPS, ours, after=5, wait=0, language=language, burst=True)
+            check(f'many blocks at once: it is not given up before the name is there ({language})', code == 0 and len(looks) == 5 and looks[3] - looks[0] >= 5 and pages[-1]['hal'] == '2' and pages[-1]['soz'].startswith(mine) and unseen not in log, f'{code} {looks} {pages[-1:]} {log[-900:]}')
+            # it was given up, and then the list on the left has the name: the page does not go on saying that the network has not shown it
+            has = ('abcde.jj  (account 0)  365 days left',)
+            code, log, pages = go('isim:abcde;isimson:40000;bekle:9000;isimsayfa', STEPS, None, wait=0, language=language, later=has)
+            end = [p for p in pages if p['hal'] == '2']
+            check(f'the list has the name later: the page says by itself that it is ours ({language})', code == 0 and len(looks) == 6 and unseen in end[0]['soz'] and end[-1]['soz'].startswith(mine) and final[language] in end[-1]['soz'] and unseen not in end[-1]['soz'] and end[-1]['satir'].startswith('abcde.jj ') and end[-1]['dugme'] == ok, f'{code} {looks} {end} {log[-900:]}')
+            check(f'and never both at once ({language})', not any(unseen in p['soz'] and p['satir'].startswith('abcde.jj ') for p in end), str(end))
             # the node goes away while the blocks are counted: the deposit is locked, and that is what has to be said
             code, log, pages = go('isim:abcde;isimson:40000', STEPS[:2] + ['ERROR: cannot reach node: http://127.0.0.1:1 (the commitment is kept in x; run name-register abcde --finish again)'], None, code=1, wait=0, language=language)
             check(f'the node is away between the steps: the deposit is locked, and how it goes on ({language})', code == 0 and pages[-1]['hal'] == '2' and locked[language] in pages[-1]['soz'], f'{code} {pages[-1:]} {log[-900:]}')
@@ -1195,6 +1210,17 @@ elif False:""", 1).replace("    time.sleep(0 if job[0] in", f"""    if job[0] ==
             check(f'{what}, and the name is ours: said', code == 0 and pages[-1]['hal'] == '2' and pages[-1]['soz'].startswith(mine), f'{code} {pages[-1:]} {log[-900:]}')
         code, log, pages = go('isim:abcde;isimson:40000;bekle:3000', lost, None, code=1, wait=0, handed=True)
         check('no answer to the registration, and the node names nobody: not called sent, and the list is to be looked at first', code == 0 and pages[-1]['hal'] == '2' and pages[-1]['soz'].startswith('HATA') and 'bilinmiyor' in pages[-1]['soz'] and pages[-1]['soz'].index('soldaki listeye bak') < pages[-1]['soz'].index('yeniden al') and len(looks) == 6, f'{code} {looks} {pages[-1:]} {log[-900:]}')
+        # what the list says later, after every other end that was not seen: no answer, no room open, another year; and not for a line that says nothing new
+        has, old = ('abcde.jj  (account 0)  365 days left',), ('abcde.jj  (account 0)  100 days left',)
+        code, log, pages = go('isim:abcde;isimson:40000;bekle:9000;isimsayfa', lost, None, code=1, wait=0, handed=True, later=has)
+        check('no answer to the registration, and the list has the name later: the page says that it is ours', code == 0 and any('bilinmiyor' in p['soz'] for p in pages) and pages[-1]['hal'] == '2' and pages[-1]['soz'].startswith(mine) and 'bilinmiyor' not in pages[-1]['soz'], f'{code} {pages[-2:]} {log[-900:]}')
+        code, log, pages = go('isim:abcde;birak;isimson:40000;bekle:7000;gecoda:3;bekle:3000;isimsayfa', STEPS, None, wait=0, later=has)
+        check('it ended with no room open, and the list has the name when the room is opened: it says that it is ours', code == 0 and told(log) == ['3'] and pages[-1]['hal'] == '2' and pages[-1]['soz'].count(mine) == 1 and said['tr'][2] not in pages[-1]['soz'], f'{code} {told(log)} {pages[-1:]} {log[-900:]}')
+        renewed = ['abcde.jj extended by one year (1,00 JJ burned; processed in the next block). Your page: x']
+        code, log, pages = go('isim:abcde;isimson:40000;bekle:9000;isimsayfa', renewed, ours, wait=0, before=(ours, 400), ends=(400,), listed=old, later=('abcde.jj  (account 0)  465 days left',))
+        check('another year that the list shows later: the page says that it is longer', code == 0 and any(said['tr'][2] in p['soz'] for p in pages) and pages[-1]['hal'] == '2' and pages[-1]['soz'].startswith('abcde.jj bir y\u0131l uzad\u0131.'), f'{code} {pages[-2:]} {log[-900:]}')
+        code, log, pages = go('isim:abcde;isimson:40000;bekle:9000;isimsayfa', STEPS, None, wait=0, later=('abcde.jj  (account 1)  365 days left',))
+        check('the list has it for another account than the one that buys: nothing is called ours', code == 0 and mine not in log and said['tr'][2] in pages[-1]['soz'], f'{code} {pages[-1:]} {log[-900:]}')
         # one that is taken up again and is deep enough: the registration goes out with no word between
         again_ = ['resuming the earlier commitment for abcde.jj', lost[-1]]
         code, log, pages = go('isim:abcde;isimson:40000', again_, ours, code=1, wait=0, after=2, handed=True)

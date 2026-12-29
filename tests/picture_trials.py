@@ -2109,8 +2109,7 @@ def waits_until_it_is_seen(p, node, mine, sender):
             back_in_sight(p, o)
             leave(p, o)
         read()
-        # that room is behind the window of another program: first one that stays above all others, then a plain one
-        window_of('small')
+        # that room is behind a window of another program that stays above all others
         h = window_of('pinned')
         o = room(p, 0)
         for _ in range(3):
@@ -2123,16 +2122,23 @@ def waits_until_it_is_seen(p, node, mine, sender):
         step(p, 'a window that stays above all others is in front of the room', lambda: user.GetForegroundWindow() == h)
         begun = message('while the room is behind')
         none_for(8, begun, 'the room is behind a window that stays above all others')
-        open_[-1].kill()
-        open_.pop().wait()
+        close_it()
+        step(p, 'that window is closed, and the room is in front', lambda: back_in_sight(p, o))
+        step(p, 'so the room says it, with a card', lambda: user.IsWindowVisible(user.FindWindowW('OdaKart', {'tr': 'Yeni mesaj. Mesaj', 'en': 'New message. Messages'}[language])), 5)
+        c.said(not shown(begun), 'and no notice of Windows comes', str(shown(begun)))
+        leave(p, o)
+        read()
+        # behind a plain one
+        window_of('small')
+        o = room(p, 0)
+        alt_tab()
 
         def another():  # on Server 2025 Alt+Tab brought the runner's own window once, which an earlier trial had minimised: another program as well
             f = user.GetForegroundWindow()
             return f and not covered(p)
-        if not c.until(p, another, 2):
-            alt_tab()
         step(p, 'a plain window of another program is in front of the room', another)
         print(f'    in front is {whose(user.GetForegroundWindow())}', flush=True)
+        begun = message('while the room is behind a plain one')
         it_stands(begun, 'the room is behind another program')
         c.said(not unseen(begun), 'and that at the first time', str(unseen(begun)))
         close_it()
@@ -2157,7 +2163,8 @@ def waits_until_it_is_seen(p, node, mine, sender):
             closed(o)
             read()
         # a room is opened just after the notice has come: remarks
-        for ms in (100, 300, 1000):
+        rounds, missed = [100, 300, 1000], set()
+        for ms in rounds:
             begun, h = message(f'a room {ms} ms later'), body(p)
             c.place(h, True)
             if not c.until(p, notices_there, 20):
@@ -2178,9 +2185,11 @@ def waits_until_it_is_seen(p, node, mine, sender):
                     seen_for = time.time() - came
                 time.sleep(0.005)
             if curtain is None:
-                print(f'::warning title=not tried::a room {ms} ms after a notice: the click missed the picture', flush=True)
-                step(p, 'the notice goes', lambda: not notices_there(), 40)
-                read()
+                print(f'::warning title=not tried::a room {ms} ms after a notice: the click missed the picture{", the second time" if ms in missed else ": once more, at the end"}', flush=True)
+                if ms not in missed:
+                    missed.add(ms)
+                    rounds.append(ms)
+                read()  # it takes the notice along: nobody has seen to it, and it can stand there for as long as the mouse lies still
                 continue
             o = arrived(p, window(p, ROOM), 0)
             print(f'::notice title=a room {ms} ms after a notice::its curtain came {curtain * 1000:.0f} ms after the notice was seen; the notice was there for {"more than 6 s" if seen_for is None else f"{seen_for * 1000:.0f} ms"}; the program: {" / ".join(re.findall("(?:Windows dedi|Windows said) .*", written()[begun:]))}; counted as unseen: {unseen(begun)}', flush=True)

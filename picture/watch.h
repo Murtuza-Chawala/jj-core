@@ -70,8 +70,10 @@ static void parolaBekci(ULONGLONG simdi, bool ayrildi) {
   if (!kasaPencere) kasaBekci = Bekci{};
   else if (bekciDoldu(kasaBekci, true, simdi, ayrildi && (dolu(kP1) || dolu(kP2)))) {
     const wchar_t* neden = parolaNeden(kasaBekci);
-    const bool bir = alanBosalt(kP1), iki = alanBosalt(kP2);
+    const bool bir = dolu(kP1), iki = dolu(kP2);
     if (bir || iki) {
+      alanIzsiz(kP1);
+      alanIzsiz(kP2);
       kasaPan.durum = neden;
       panelCiz(kasaPan);
     }

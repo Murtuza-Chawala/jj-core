@@ -351,8 +351,8 @@ static std::string isimEskisi(const std::string& ham) { // what the wallet progr
   return s;
 }
 // The registration is sent. That the name is ours is said when the node names our full address as its owner, and not before; that it is a year longer, when its end has moved on.
-// uzar: the wallet program has renewed it. belirsiz: it was handed over, and no answer came. gitti: it was taken, and the node did not say who has the name since then. c, k: what the wallet program said; what is said about it in the end
-static void isimBekle(const std::string& ad, IsimOnce once, bool uzar, bool belirsiz, bool gitti, const KasaYeri& yer, std::string& c, DWORD& k) {
+// It gives back whether that was seen. uzar: the wallet program has renewed it. belirsiz: it was handed over, and no answer came. gitti: it was taken, and the node did not say who has the name since then. c, k: what the wallet program said; what is said about it in the end
+static bool isimBekle(const std::string& ad, IsimOnce once, bool uzar, bool belirsiz, bool gitti, const KasaYeri& yer, std::string& c, DWORD& k) {
   const bool kilitli = isimYolu().kilitli;
   if (belirsiz) c = isimSonSozu(gitti ? IS_GITTI : IS_BILINMIYOR, ad, kilitli);
   {
@@ -374,11 +374,10 @@ static void isimBekle(const std::string& ad, IsimOnce once, bool uzar, bool beli
     }
   } bit;
   if (ana) PostMessageW(ana, WM_APP + 19, 0, 0);
-  int ilk = -1, bakilan = -1;
+  int bakilan = -1, kac = 0; // the looks are counted and not the blocks: many blocks can come at once, from a node that was ahead of ours, and the registration cannot be in one of those
   for (const ULONGLONG son = GetTickCount64() + 1200000; calisiyor && GetTickCount64() < son; Sleep(300)) {
     if (!agVar || agBoy == bakilan) continue;
     bakilan = agBoy;
-    if (ilk < 0) ilk = bakilan;
     if (once.ben.empty()) once.ben = isimBen(yer);
     const IsimKayit simdi = once.ben.empty() ? IsimKayit{} : isimSor(yer.kapi, ad);
     if (simdi.cevap && !simdi.bos) {
@@ -386,18 +385,19 @@ static void isimBekle(const std::string& ad, IsimOnce once, bool uzar, bool beli
         gunluk("isim: sahibi baskasi");
         c = isimSonSozu(IS_BASKASI, ad, belirsiz && !gitti && kilitli); // only our own second step brings the deposit back
         k = 1;
-        return;
+        return true;
       }
       if (!uzar || (once.bizim() && simdi.bitis > once.kayit.bitis)) {
         gunluk("isim: sahibi biziz");
         c = isimSonSozu(uzar ? IS_UZADI : IS_SENIN, ad);
         k = 0;
-        return;
+        return true;
       }
     }
-    if (bakilan - ilk >= 5) break;
+    if (++kac == 6) break; // the first look and five more, each at another height
   }
   if (calisiyor && !belirsiz) c = isimSonSozu(uzar ? IS_UZAMADI : IS_YOK, ad, kilitli); // blocks have passed: what the wallet program said about the next one is over
+  return false;
 }
 static bool isimBelirsiz = false; // it did not work, and nobody knows whether something went to the node (isimKilit)
 static bool isimGitti(const std::string& ham) { // the node took the second step, and did not say after that who has the name
@@ -447,12 +447,15 @@ static void isimAlVe(const std::string& girdi, const std::string& ad, const Kasa
   const bool belirsiz = belirsizMi(ham, k), gitti = k && isimGitti(ham);
   const IsimYol yol = isimYolu();
   const bool verildi = kayitVerildi(ham, k, yol);
-  if (verildi) isimBekle(ad, once, ham.find(".jj extended by one year ") != std::string::npos, k != 0, gitti, yer, c, k);
-  else c = isimKesikSozu(c, ham, yol);
+  const bool uzar = ham.find(".jj extended by one year ") != std::string::npos;
+  IsimAcik acik;
+  if (!verildi) c = isimKesikSozu(c, ham, yol);
+  else if (!isimBekle(ad, once, uzar, k != 0, gitti, yer, c, k)) acik = {c, isimSonSozu(uzar ? IS_UZADI : IS_SENIN, ad), biten, yer};
   if (verildi) c += isimEskisi(ham); // isimBekle has put its own sentence in the place of all others
   {
     std::lock_guard<std::mutex> kl(isimKilit);
     isimBiten = biten;
+    isimAcik = acik;
   }
   son.ver(c, k, belirsiz);
   kayit("isim alma bitti, kod %lu", k);

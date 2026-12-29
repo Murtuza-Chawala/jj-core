@@ -21,6 +21,14 @@ import sys
 import tempfile
 import time
 
+if __name__ == '__main__':  # not when a trial in tests/ imports this file: its command line has other options
+    files = [a for a in sys.argv[1:] if a != '--mouse']
+    if '--help' in files or len(files) != 1 or files[0].startswith('--'):
+        print(__doc__.splitlines()[0])
+        sys.exit(0 if '--help' in files else 2)
+    if not pathlib.Path(files[0]).is_file():
+        sys.exit(f'no such file: {files[0]!r}')
+
 IDLE = 0x40
 RIGHT, LEFT, LEFT_DOWN, ICON, CANCEL, COMMAND, KEY_DOWN, ENTER = 0x205, 0x202, 0x201, 0x8007, 0x1F, 0x111, 0x100, 0x0D
 user, kernel = ctypes.WinDLL('user32', use_last_error=True), ctypes.WinDLL('kernel32', use_last_error=True)
