@@ -397,7 +397,7 @@ static void haberBosalt() {
   kayit("bildirim geri alindi: %d ms sonra, Windows gostermisti %d, kabul %d", (int)(GetTickCount64() - haberAn), (int)haberGoruldu, (int)oldu);
 }
 static bool haberBurada();
-// One that was taken back before it was on the screen stayed for good on Server 2022 (3 of 3, seen before the icon was put there anew for that; Windows 10 itself was not tried), and Server 2025 says that it shows one up to 0.2 s before it does. So it goes when it is really there, or a second
+// One that was taken back before it was on the screen stayed for good on Server 2022 (3 of 3; in one of them the icon had been put there anew, and it still stood there right after. Windows 10 itself was not tried), and Server 2025 says that it shows one up to 0.2 s before it does. So it goes when it is really there, or a second
 // after Windows has said so; and one that Windows shows only after the menu was closed goes then
 static void haberCekBak(ULONGLONG simdi) {
   if (haberGec && haberGoruldu && (simdi - haberGosterAn >= 1000 || haberBurada())) haberBosalt();

@@ -1439,6 +1439,7 @@ def surely_disturb(wanted):
 def holds_nothing_back(p):
     """nothing of an earlier trial is in the way of a notice. The program itself waits until its room has gone (waits_until_it_is_seen); one of the trial does not"""
     first = windows_state()
+    step(p, 'no curtain of a room is there', lambda: not user.FindWindowW('JJSahne', None), 10)  # it goes 0.9 s after its room, and Windows ends every notice under it
     step(p, 'Windows holds no notice back', lambda: windows_state() in (5, 6), 20)
     print(f'    Windows said {first} at first, now {windows_state()} (2, 3: something fills the screen, 5: nothing is held back, 6: the first hour of a new user; Server 2022 shows notices then too)', flush=True)
     time.sleep(2)
@@ -1890,11 +1891,29 @@ def taken_back_unshown(p, node, mine, sender, times=3):
             if menu_beside(p, clock, *how)[0] is not None:
                 return True
         return False
+
+    def another_stands():
+        """one of the trial's own, for so long that ours can wait behind it. Its program"""
+        for last in (False, True):
+            step(p, 'no notice is on the screen', lambda: not notices_there(), 40)
+            holds_nothing_back(p)
+            own = subprocess.Popen(['powershell', '-NoProfile', '-Command', OWN.replace('SECONDS', '90')], creationflags=NO_WINDOW)
+            if c.until(p, notices_there, 15):
+                c.said(True, 'a notice of another program stands there')
+                return own
+            print(f'    not seen; its program ended with {own.poll()}; Windows says {windows_state()}; windows of Windows: {core_windows()}', flush=True)
+            own.kill()
+            own.wait(10)
+        shot()
+        c.said(False, 'a notice of another program stands there', 'given twice, never seen')
+        raise Red
+    long = w.ULONG()  # how many seconds Windows shows a notice: 5 at first, and a message needs about 4 to come
+    user.SystemParametersInfoW(0x2016, 0, ctypes.byref(long), 0)  # SPI_GETMESSAGEDURATION
     for n in range(times):
-        step(p, 'no notice is on the screen', lambda: not notices_there(), 40)
-        own = subprocess.Popen(['powershell', '-NoProfile', '-Command', OWN.replace('SECONDS', '60')], creationflags=NO_WINDOW)
+        user.SystemParametersInfoW(0x2017, 0, ctypes.c_void_p(25), 0)  # SPI_SETMESSAGEDURATION
+        own = None
         try:
-            step(p, 'a notice of another program stands there', lambda: notices_on_the_screen('A notice of the trial itself', []), 24)
+            own = another_stands()
             begun, before = len(written()), unread_said()
             from_outside(sender, node, mine, f'waits {n}')
             step(p, 'a message has come', lambda: unread_said() > before, 90)
@@ -1906,7 +1925,9 @@ def taken_back_unshown(p, node, mine, sender, times=3):
             step(p, 'a mail has come', lambda: unread_said() > before, 90)
             wait(lambda: re.search('hic gosterilmeden|before it was ever shown', written()[begun:]), 8)
         finally:
-            own.kill()
+            user.SystemParametersInfoW(0x2017, 0, ctypes.c_void_p(long.value or 5), 0)
+            if own:
+                own.kill()
         early = re.search('hic gosterilmeden|before it was ever shown', written()[begun:])
         counts = opened_ and early and not re.search(shown, written()[begun:][:early.start()])
         came = bool(wait(lambda: notices_on_the_screen(mail, []), 40))
