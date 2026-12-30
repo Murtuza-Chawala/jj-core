@@ -345,7 +345,7 @@ static Yanit sorSor(HWND sahip, const std::wstring& yazi, const wchar_t* baslik,
   }
   if (kapat && IsWindow(sahip) && !sorPencere) { // a later question can stand there and need it off
     EnableWindow(sahip, TRUE);
-    if (!denemeKay && !(onde && sorOdaya(sahip))) SetForegroundWindow(sahip);
+    if (!(onde && sorOdaya(sahip))) odayaDon(sahip);
   }
   if (!sorPencere && onde && sorOdaya(sahip)) odaOne();
   if (!sorSonra.empty()) {
