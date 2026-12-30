@@ -64,7 +64,7 @@ A node's folder decides which network it joins, whom it calls and who is paid fo
     python -X utf8 clicks.py <check build of jjnet.exe>   every click on the picture and on its icon, on the whole program, on a desktop of its own; in CI also the
                                  program for users, with the mouse itself
     python -X utf8 ../tests/icon_trials.py <the finished jjnet.exe> --mouse --language tr|en   the lines of the icon: size, place, always on top, the logs, the state of the
-                                 network. Only in `windows.yml`, after picture_trials.py. Its list `KNOWN` names the windows that the picture is known to cover
+                                 network. Only in `windows.yml`, after picture_trials.py.
     python -X utf8 ../tests/message_trials.py <the finished jjnet.exe> --mouse --language tr|en   the room of messages with a real wallet: a long conversation and the wheel,
                                  "Reply", two accounts, messages that do not go out, how the messages stay open without the password and end, that nothing of them is left then, and
                                  "Reply" in mail. Only in `windows.yml`
