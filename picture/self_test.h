@@ -5787,6 +5787,19 @@ static int kendiniDene(const std::wstring& yol) {
     odaKapat();
     bak("a result that was looked at is not kept", hazir && !sahne && odaKalan.empty());
     denemeArkada = false;
+    // in the taskbar (Windows+M): closed from there, and another room chosen meanwhile
+    {
+      auto kucult = [] {
+        ShowWindow(ozPencere, SW_SHOWMINNOACTIVE);
+        return odaKucuk() && !IsWindowVisible(sahne);
+      };
+      const bool kucuk = gir(1) && kucult();
+      odaKapat();
+      bak("a room in the taskbar is closed: it goes at once, without its passage over the desktop", kucuk && !sahne && !ozPencere);
+      const bool yine = gir(1) && kucult(), gecti = yine && odaGec(0);
+      bak("another room is chosen while one is in the taskbar: it comes back first, and the view goes over with its curtain", gecti && akisVar() && !odaKucuk() && IsWindowVisible(sahne));
+      if (sahne) DestroyWindow(sahne);
+    }
     // panels that are open already belong to the room that is entered; the window of a site's request to none
     onayPenceresi(0, o);
     {
@@ -5809,6 +5822,31 @@ static int kendiniDene(const std::wstring& yol) {
       odaArkayaKoy(baska);
       bak("a room goes below another program with its panel", once && ustunde(baska, onayPencere) && ustunde(onayPencere, ozPencere) && ustunde(ozPencere, sahne));
       DestroyWindow(baska);
+    }
+    // the room goes into the taskbar, and comes back
+    {
+      auto gor = [](HWND h) { return IsWindowVisible(h) != 0; };
+      RECT once{}, sonra{};
+      GetWindowRect(ozPencere, &once);
+      const bool perdeli = gor(sahne) && (tutar(nullptr, GetCurrentProcessId(), 5) & TUT_PERDE) && odaOnde();
+      SetFocus(ozAlan[1]);
+      SendMessageW(ozPencere, WM_ACTIVATE, WA_INACTIVE, 0);
+      ShowWindow(ozPencere, SW_SHOWMINNOACTIVE);
+      bak("Windows can put a room into the taskbar, and its curtain and its panel go with it", (GetWindowLongW(ozPencere, GWL_STYLE) & WS_MINIMIZEBOX) && perdeli && odaKucuk() && !gor(sahne) && !gor(onayPencere));
+      bak("there it is not in front, and holds no notice back", !odaOnde() && !(tutar(nullptr, GetCurrentProcessId(), 5) & TUT_PERDE));
+      const int g = penW, y = penH;
+      denemeEkran = RECT{0, 0, g - 100, y - 100};
+      odaEkranSaat();
+      const bool durdu = penW == g && penH == y && odaKucuk();
+      denemeEkran = RECT{0, 0, 0, 0};
+      bak("there it is not laid out anew: it is on no screen", durdu);
+      SetFocus(nullptr);
+      SendMessageW(ozPencere, WM_ACTIVATE, MAKEWPARAM(WA_ACTIVE, 1), 0); // Windows says it while the room is still small
+      odaOne();
+      GetWindowRect(ozPencere, &sonra);
+      bak("it is chosen: it comes back where it was, over its curtain, with its panel", !odaKucuk() && gor(sahne) && gor(onayPencere) && ustunde(onayPencere, ozPencere) && ustunde(ozPencere, sahne) && EqualRect(&once, &sonra) && odaOnde() && (tutar(nullptr, GetCurrentProcessId(), 5) & TUT_PERDE));
+      if (GetActiveWindow() != ozPencere) gunluk("kucuk oda: etkin pencere baska");
+      bak("and the keyboard is in the field where it was", GetFocus() == ozAlan[1]);
     }
     // back from another program the keyboard is where it was
     auto gidipGel = [](HWND h) {

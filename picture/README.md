@@ -121,7 +121,7 @@ One program in parts. `jj.cpp` includes them in this order, and each uses what t
 | `jobs.h` | the jobs of each colour, unread marks, fee question, mining |
 | `gateway.h` | requests of sites to the wallet, warnings of the node |
 | `records.h` | real records at the tips |
-| `passage.h`, `room.h` | going into a colour, the room, choosing a network |
+| `passage.h`, `room.h` | going into a colour, the room, choosing a network. A room can go into the taskbar (Windows+M, or its button there): its curtain goes with it, and notices are given meanwhile |
 | `messages.h`, `conversation.h` | messages as the wallet program gives them · the room of messages: people, and the conversation with one of them |
 | `talk.h` | those messages in the room: until when they are open, the button that ends it, and what is wiped when it ends |
 | `session.h` | messages that stay open for a while: the process of the wallet program that goes on without the password, its lines, and the one way it ends |
