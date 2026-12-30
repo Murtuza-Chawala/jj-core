@@ -1,5 +1,7 @@
 # JJ
 
+In other languages: [Türkçe](docs/README.tr.md)
+
 JJ is an experimental peer-to-peer network with its own coin, also called JJ. The nodes keep the chain. They also host
 small websites, mailboxes, mail and messages, and they resolve `.jj` names. This repository holds the core: the
 consensus rules, the node, the wallet and the end-to-end tests.
