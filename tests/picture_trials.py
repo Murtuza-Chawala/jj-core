@@ -311,13 +311,16 @@ def readable(sentence, seen):
 
 
 def clipboard():
+    """the text that stands there; '': none; None: it could not be looked at"""
     if not user.OpenClipboard(None):
-        return ''
+        return None
     try:
+        if not user.IsClipboardFormatAvailable(13):
+            return ''
         d = user.GetClipboardData(13)  # CF_UNICODETEXT
         at = d and c.kernel.GlobalLock(d)
         if not at:
-            return ''
+            return None
         t = ctypes.wstring_at(at)
         c.kernel.GlobalUnlock(d)
         return t
@@ -1195,7 +1198,7 @@ def texts_of(p, o, right):
         empty_clipboard()
         line_of_the_list(o, down, right)
         c.until(p, clipboard, 0.2)
-        return clipboard()
+        return clipboard() or ''
     seen, last, down = [''], 0, 78
     while (down := down + 10) < talk_end(o):
         t = copied(down)

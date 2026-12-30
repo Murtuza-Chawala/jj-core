@@ -6867,7 +6867,7 @@ static int kendiniDene(const std::wstring& yol) {
         bak("messages: a short text does not stay behind in the memory of the list", once && odaSatirlar.capacity() && !durur());
         { // a click copies a message. On a window station of its own: it has a clipboard of its own, and that of whoever uses this computer is not touched
           std::string nerede = "it was not tried";
-          bool gorur = false, konur = false, ayni = true, isaret = false, kalir = false, gider = false, baskasi = false, elle = false;
+          bool gorur = false, konur = false, ayni = true, isaret = false, kalir = false, gider = false, baskasi = false, elle = false, yarida = false, alandan = false, kullanici = false;
           std::thread([&] {
             const HWINSTA eski = GetProcessWindowStation(), yeni_ = CreateWindowStationW(nullptr, 0, WINSTA_ALL_ACCESS, nullptr);
             if (!yeni_ || !SetProcessWindowStation(yeni_)) return;
@@ -6916,20 +6916,31 @@ static int kendiniDene(const std::wstring& yol) {
                 });
                 gider = tutuyor.get_future().get();
                 panoSaat();
-                gider &= !(panoIzi == GUID{});
+                gider &= panoDurur;
                 yeter.set_value();
                 tutan.join();
               }
               gider &= duran() == L"a message";
               panoSaat();
-              gider &= duran().empty() && panoIzi == GUID{};
+              gider &= duran().empty() && !panoDurur;
               panoyaKoy(L"a message", true);
-              const GUID iz1 = panoIzi;
               panoyaKoy(L"an address"); // without our mark, as from another program
               for (const wchar_t* m : marklar) isaret &= duran(m).empty();
-              panoIzi = iz1;
+              panoDurur = true;
               panoSaat();
-              baskasi = duran() == L"an address" && panoIzi == GUID{};
+              baskasi = duran() == L"an address" && !panoDurur;
+              denemePano = true;
+              yarida = !panoyaKoy(L"a message", true) && duran() == L"a message";
+              denemePano = false;
+              panoSaat();
+              yarida &= duran().empty() && !panoDurur;
+              if (const HWND alan = CreateWindowExW(0, L"EDIT", L"own copy", WS_POPUP, 0, 0, 100, 20, nullptr, nullptr, nullptr, nullptr)) { // of this thread, which waits for the other process
+                SendMessageW(alan, EM_SETSEL, 0, -1);
+                SendMessageW(alan, WM_COPY, 0, 0);
+                alandan = duran() == L"own copy" && GetClipboardOwner() == alan;
+                alandan &= panoyaKoy(L"an address") && duran() == L"an address";
+                DestroyWindow(alan);
+              }
               mesajVar = v, mesajTamVar = tv;
               std::wstring satir = L"cmd.exe /c echo by hand, and long enough to be taken|"; // a pipe, but from another program
               for (const std::wstring& p : resimKomutu()) satir += L" \"" + p + L"\"";
@@ -6949,12 +6960,37 @@ static int kendiniDene(const std::wstring& yol) {
             }
             SetProcessWindowStation(eski);
           }).join();
+          { // here is the desktop of the user. The process gets no text at all, so there is nothing that it could write
+            wchar_t ci[64];
+            const DWORD n = GetEnvironmentVariableW(L"CI", ci, 64);
+            SetEnvironmentVariableW(L"CI", nullptr);
+            HANDLE oku = nullptr, yaz = nullptr;
+            PROCESS_INFORMATION pi{};
+            std::vector<std::wstring> k = resimKomutu();
+            k.push_back(panoSozu());
+            if (CreatePipe(&oku, &yaz, nullptr, 0)) {
+              const bool acildi = surecAc(k, false, oku, nullptr, nullptr, 0, pi);
+              CloseHandle(oku);
+              CloseHandle(yaz);
+              DWORD kod = 0;
+              if (acildi) {
+                if (WaitForSingleObject(pi.hProcess, 20000) == WAIT_OBJECT_0) GetExitCodeProcess(pi.hProcess, &kod);
+                CloseHandle(pi.hThread);
+                CloseHandle(pi.hProcess);
+              }
+              kullanici = kod == 4;
+            }
+            SetEnvironmentVariableW(L"CI", n && n < 64 ? ci : nullptr);
+          }
           bak(("messages: one that was copied stands on the clipboard, and nowhere in the memory of the program" + (nerede.empty() ? "" : ": " + nerede)).c_str(), gorur && konur && nerede.empty());
           bak("what is copied arrives as it is, letter by letter", konur && ayni);
           bak("a copied message is marked for Windows: in no history of the clipboard, on no other device; an address is not", isaret);
           bak("it stays on the clipboard as long as the messages stand there", kalir);
           bak("the messages are closed: it goes, also when somebody else held the clipboard at first", gider);
           bak("but what was copied after it stays", baskasi);
+          bak("one that arrived there although copying was said to have failed goes too", yarida);
+          bak("a text is copied also when a field of this window copied the one before", alandan);
+          bak("a trial cannot write to the clipboard of the user", kullanici);
           bak("whoever starts by hand what puts a text there: nothing happens", elle);
         }
         mesajSil();
