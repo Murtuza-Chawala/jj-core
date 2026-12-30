@@ -2307,6 +2307,37 @@ static int kendiniDene(const std::wstring& yol) {
       const float ol0 = ol, hedef0 = hedefOl;
       const bool denetim0 = denetim;
       denetim = false;
+      {
+        const std::wstring ekran0 = yerEkran;
+        const RECT e = butunEkran();
+        const int ox0 = GetSystemMetrics(SM_CXSCREEN) / 2, oy0 = GetSystemMetrics(SM_CYSCREEN) / 2;
+        auto sonra = [&](int x, int y, const std::wstring& ekran) { // put there on this screen, and the program is started again
+          merkezX = x;
+          merkezY = y;
+          ol = hedefOl = 0.5f;
+          yerEkran = ekran;
+          ayarYaz();
+          merkezX = merkezY = 7;
+          ol = hedefOl = 1;
+          yerEkran.clear();
+          ayarOku();
+          return ol == 0.5f && hedefOl == 0.5f;
+        };
+        auto orada = [&](int x, int y) { return merkezX == x && merkezY == y; };
+        const std::wstring bu = ekranYazi();
+        bool hep = true;
+        for (const POINT& p : {POINT{e.right + 60, oy0}, POINT{e.left - 60, oy0}, POINT{ox0, e.bottom + 60}, POINT{ox0, e.top - 60}}) hep &= sonra(p.x, p.y, bu) && orada(p.x, p.y) && yerEkran == bu;
+        bak("the picture was dragged past an edge, any of the four: the next start finds it there, with its size", hep);
+        bak("and the start after that too, though nobody has moved it", (ayarYaz(), ayarOku(), orada(ox0, e.top - 60)));
+        bak("the screen is another one by then: it comes to the middle, for that can be a monitor that is gone", sonra(e.right + 60, oy0, L"0,0,1,1") && orada(ox0, oy0) && yerEkran == bu);
+        bak("as with settings from before the screen was written down", sonra(e.right + 60, oy0, L"") && orada(ox0, oy0));
+        bak("but with its middle on the screen it stays on any", sonra(e.left + 40, oy0, L"0,0,1,1") && orada(e.left + 40, oy0) && sonra(e.left + 40, oy0, L"") && orada(e.left + 40, oy0));
+        const int kose = (int)(enUzak * 0.5f * 0.75f); // its box reaches into the corner of the screen, no line of it does
+        const Gorus g = gorusHesapla(0.5f, e.right + kose, e.bottom + kose);
+        bak("nothing of it could be seen there: it comes to the middle, also if its empty corner reaches the screen", g.sol < e.right && g.ust < e.bottom && !resimGorunur(0.5f, e.right + kose, e.bottom + kose) && sonra(e.right + kose, e.bottom + kose, bu) && orada(ox0, oy0));
+        DeleteFileW(ayarYolu().c_str());
+        yerEkran = ekran0;
+      }
       auto basla = [&] { // as a start of the program: is it said
         temiz();
         ilkAcilis = false;
