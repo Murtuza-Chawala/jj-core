@@ -1,7 +1,8 @@
 # Dependencies added on purpose
 
-Every dependency added to `Cargo.toml` for a design-gap change is listed here: name, exact version, license, why it is
-needed, and what is known about its review status. Versions are pinned in `Cargo.toml` (`=x.y.z`) and by `Cargo.lock`.
+The first sections describe some dependencies in detail: license, why each is needed and what it is used for, and for some what
+is known about their review status. The table at the end lists the other direct dependencies. All versions are in `Cargo.lock`;
+`snow` and `zeroize` are also pinned in `Cargo.toml` (`=x.y.z`).
 
 ## snow `=0.10.3`
 
@@ -46,7 +47,8 @@ needed, and what is known about its review status. Versions are pinned in `Cargo
 - **License:** MIT OR Apache-2.0.
 - **Repository:** https://github.com/rust-lang/libc.
 - **Why:** the wallet turns the terminal echo off while a password or the 24 words are typed, and restores it when a signal ends the
-  program. The standard library has no call for either.
+  program. The standard library has no call for either. It also passes a pipe to the wallet's room process, which closes all
+  other descriptors that it was started with. On Linux, the prober tells a name that does not exist from a lookup that failed.
 - **Used for:** `src/hidden_input.rs`: `tcgetattr`, `tcsetattr`, `sigaction`, `sigemptyset`, `signal`, `raise`. `src/wallet_cli/session.rs`: `fcntl`, `close`.
   `src/prober/ask.rs`: `gai_strerror`. Tests also use it to open a pseudo-terminal.
 - **Crates this brings into the build:** none. It was already in Cargo.lock through other crates. It is not pinned with `=`, because
@@ -73,7 +75,7 @@ needed, and what is known about its review status. Versions are pinned in `Cargo
 
 ## The other direct dependencies
 
-The versions are in `Cargo.lock`. We make no claim about the review status of these crates.
+The versions are in `Cargo.lock`. Uses in tests are not listed. We make no claim about the review status of these crates.
 
 | Crate | License | Used in | For |
 |---|---|---|---|
