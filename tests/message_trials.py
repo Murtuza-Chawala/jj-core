@@ -309,8 +309,10 @@ def nothing_stays(p, node, mine, sender, who):
     typed_still(p, x, (left,))
     o = t.room(p, 1)
     t.list_has_lines(p, o, 'the messages stand there again')
+    c.said(t.clipboard() == came, 'the message that was clicked is on the clipboard', t.clipboard())
     t.line_of_the_list(o, -24, 580)  # "Close now"
     closed(p, o)
+    t.step(p, 'closed, it is not there any more', lambda: not t.clipboard())
     wiped(p, (came,), (sent, left), 'closed, what was read is not there any more, with the room still there')
     t.leave(p, o)
     files = [f for d in (t.home, t.exe.parent, t.work / 'state') if d.exists() for f in d.rglob('*') if f.is_file() and f.name != 'jjnet.exe']

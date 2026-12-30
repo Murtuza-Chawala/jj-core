@@ -21,8 +21,9 @@ along the web to the next colour; the desktop is not shown in between.
   Not reached is what Windows copies for itself and gives back as it is: a copy of a line that is typed into a field with many lines or shown there, what was marked and deleted in a
   field (kept to be able to undo it), and the copies made while a text is drawn, as every message in a conversation is. Of a line typed into a field with many lines the whole was found
   there in 11 or 12 of 12 tries for most lengths, after the field had been wiped. These copies stay in the memory of this process until it is used again. That the room is left does not end them, the end of the program does; to read
-  them somebody has to read the memory of this process while it runs. A message that is clicked is copied: it stands on the clipboard of Windows, for every program, until something else is copied. A process of its own
-  puts it there (`network_window.h`), since Windows would keep the copy in the memory of the picture. A text that was not sent
+  them somebody has to read the memory of this process while it runs. A message that is clicked is copied (`clipboard.h`). A process of its own
+  puts it on the clipboard, since Windows would keep the copy in the memory of the picture; it gets the text through a pipe that nobody else has. When the messages close, or the program does, the clipboard is emptied if that message still
+  stands there. Windows is asked to keep it out of the history of the clipboard and off other devices; a program that reads the clipboard meanwhile, and where its user has pasted it, are not reached. A text that was not sent
   belongs to the conversation it was written in; it waits there, also while another room is open, until the room is closed. Nothing of them is written to the disk; what is kept
   there is only which envelopes were read. Who wrote a message is told by the full address; one whose signature does not hold stands in no conversation (`messages.h`).
 - Before anything is sent the full terms are shown and the amount (or the name) has to be typed again (`confirm.h`, `swaps.h`). What is signed is what was shown.
@@ -118,6 +119,7 @@ One program in parts. `jj.cpp` includes them in this order, and each uses what t
 | `node.h` | reads the node, log of the program |
 | `window.h` | the window on the desktop, zoom, menu |
 | `wallet.h` | starts `jjnet`, turns its lines into Turkish |
+| `clipboard.h` | puts a text on the clipboard, and takes a copied message off it when the messages close |
 | `unseen.h` | characters that a text to be signed or sent may not hold; the wallet program reads the same list |
 | `jobs.h` | the jobs of each colour, unread marks, fee question, mining |
 | `gateway.h` | requests of sites to the wallet, warnings of the node |

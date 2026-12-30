@@ -2471,7 +2471,6 @@ static void odaBitti(int no, const std::string& komut, const std::string& c, DWO
   if (no == odaNo) odaSonuc(komut, c, kod, yer);
   else if (!odaListeIsi(komut)) odaKalanVer(isRengi(komut), y);
 }
-static bool panoyaKoy(const std::wstring& y);
 static void odaKopya(int i) { // line of an account or transaction: the full address goes to the clipboard
   std::wstring a = odaSatirlar[i].adres;
   const bool hesap = !odaSatirlar[i].metin.empty();
