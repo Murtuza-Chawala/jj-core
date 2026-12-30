@@ -2471,7 +2471,6 @@ static void odaBitti(int no, const std::string& komut, const std::string& c, DWO
   if (no == odaNo) odaSonuc(komut, c, kod, yer);
   else if (!odaListeIsi(komut)) odaKalanVer(isRengi(komut), y);
 }
-static bool panoyaKoy(HWND h, const std::wstring& y);
 static void odaKopya(int i) { // line of an account or transaction: the full address goes to the clipboard
   std::wstring a = odaSatirlar[i].adres;
   const bool hesap = !odaSatirlar[i].metin.empty();
@@ -2488,7 +2487,7 @@ static void odaKopya(int i) { // line of an account or transaction: the full add
     a = genis(t);
   }
   if (a.empty()) return;
-  if (!panoyaKoy(ozPencere, a)) return odaDurum(D(L"Kopyalanamadı; yeniden dene."));
+  if (!panoyaKoy(a)) return odaDurum(D(L"Kopyalanamadı; yeniden dene."));
   odaDurum((hesap ? D(L"Hesabının adresi kopyalandı: ") : D(L"Karşı tarafın adresi kopyalandı: ")) + a);
 }
 static void odaListeGetir(const char* komut) {
