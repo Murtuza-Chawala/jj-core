@@ -2135,8 +2135,14 @@ def waits_until_it_is_seen(p, node, mine, sender):
                 c.said(user.IsIconic(o) and not covered(p) and out_of_sight.seen, 'Windows and M: the room is in the taskbar, and the desktop can be seen')
                 it_stands(begun, 'the room is in the taskbar')
                 c.said(not unseen(begun), 'and that at the first time', str(unseen(begun)))
-                user.ShowWindowAsync(o, 9)  # SW_RESTORE, as its button there does
-                step(p, 'the room comes back with its curtain, and has the keyboard', lambda: user.GetForegroundWindow() == o and not user.IsIconic(o) and covered(p), 10)
+                # as its button there does. ShowWindowAsync from here brings it onto the screen without the keyboard: Windows gives that only to a window that the user, or the program in front, has chosen
+                user.SwitchToThisWindow(o, True)
+                back = c.until(p, lambda: user.GetForegroundWindow() == o, 3) or back_in_sight(p, o)
+                if not back:
+                    print(f'    in front is {whose(user.GetForegroundWindow())}', flush=True)
+                step(p, 'the room is out of the taskbar again', lambda: not user.IsIconic(o), 5)
+                step(p, 'and has the keyboard', lambda: user.GetForegroundWindow() == o, 5)
+                step(p, 'and its curtain is there', lambda: covered(p), 5)
             if way[-1] == 'D':  # all windows back, the picture too
                 together(0x5B, 0x44)
                 time.sleep(1.5)
