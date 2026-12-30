@@ -1930,8 +1930,15 @@ def out_of_sight(p, o, way):
     before, same = user.GetForegroundWindow(), lambda: sum(a == b for a, b in zip(colours(), out_of_sight.desktop))  # noqa: E731
     open_ = same()
     if way == 'the taskbar':
-        tray = parts(user.FindWindowW('Shell_TrayWnd', None))
-        ours = [x for x in tray if 'Button' in x[0] and x[2].lower().startswith(text(o)[:8].lower())]  # not the icon: its name begins otherwise
+        bar, r = user.FindWindowW('Shell_TrayWnd', None), w.RECT()
+        user.GetWindowRect(bar, ctypes.byref(r))
+        meets = user.GetAncestor(user.WindowFromPoint(w.POINT((r.left + r.right) // 2, (r.top + r.bottom) // 2)), 2)
+        if meets != bar:  # a click there would be one on the room
+            print(f'::notice title=an open room and the taskbar::no mouse reaches the taskbar: {whose(meets)} lies over it', flush=True)
+            return False
+        tray = parts(bar)
+        # not the icon: its name begins otherwise. Server 2025 names the program: "jjnet - 1 running window"
+        ours = [x for x in tray if 'Button' in x[0] and x[2].lower().startswith((text(o)[:8].lower(), 'jjnet - '))]
         print(f'    in the taskbar: {ours or [x[2] for x in tray]}', flush=True)
         if not ours:
             print('::warning title=not tried::an open room and the taskbar: no button of the room was found there', flush=True)
