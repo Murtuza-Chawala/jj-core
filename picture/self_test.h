@@ -3124,6 +3124,24 @@ static int kendiniDene(const std::wstring& yol) {
       tikla();
       bak("one was clicked there: it counts no more. One that was only followed by another does", tiklandi14 && duran14 && tepsiPencere && !ozPencere);
       kapa();
+      temiz();
+      haberVer(3, L"JJ", L"result", HB_SONUC);
+      haberGeri(HB_SONUC, 3); // read, and Windows has not said that it shows it ("do not disturb")
+      const bool gidecek14 = haberGec;
+      haberVer(2, L"JJ", L"mail", HB_MAIL);
+      kapandi(3000);
+      const bool ikisi14 = haberYerler() == 1 << 4;
+      tikla();
+      bak("one was read before Windows had shown it, and another was given: a click in the list of Windows does not guess", gidecek14 && ikisi14 && tepsiPencere && !ozPencere && haberYerler() == 1 << 4);
+      kapa();
+      temiz();
+      haberVer(2, L"JJ", L"mail", HB_MAIL);
+      kapandi(3000);
+      haberVer(3, L"JJ", L"result", HB_SONUC);
+      haberGeri(HB_SONUC, 3);
+      tikla();
+      bak("the same while none is given after it: the click can have been on either, and nothing is over", haberGec && haberYerler() == 1 << 3 && tepsiPencere && !ozPencere);
+      kapa();
       // the warning, as the desk gives it
       {
         const long long simdi = _time64(nullptr) * 1000, saat = 3600000LL;
@@ -4005,7 +4023,7 @@ static int kendiniDene(const std::wstring& yol) {
         ac();
         const bool gidecekti = haberGec;
         tepsiKoy();
-        const bool yeniSimge = gidecekti && !haberGec;
+        const bool yeniSimge = gidecekti && !haberGec && !geriAlindi();
         kapat_();
         bak("the icon was put there anew: the one that was to go is gone with the old one", yeniSimge);
         temiz();
@@ -4040,16 +4058,17 @@ static int kendiniDene(const std::wstring& yol) {
             while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
           return ne();
         };
-        denemeBurada = false;
+        denemeVar = denemeBurada = false;
         haberVer(3, L"x", L"y");
         haberVer(2, L"x", L"next");
         goster();
-        ac();
+        acikBasla(nullptr); // no window of the icon: a slow computer needs a second to make it
         haberCekBak(haberGosterAn + 900);
         const bool dahaYok = !haberVar && haberGec && !geriAlindi();
         denemeBurada = true;
-        const bool gelince = bekle(geriAlindi) && !haberGec;
-        kapat_();
+        haberCekBak(haberGosterAn + 900);
+        const bool gelince = geriAlindi() && !haberGec;
+        acikBitti(nullptr);
         bak("Windows says it before the notice is there: taken back when it is", dahaYok && gelince);
         temiz();
         denemeBurada = false;
@@ -4067,6 +4086,16 @@ static int kendiniDene(const std::wstring& yol) {
         denemeBurada = true;
         bak("another one stood there as it was given: that one is not taken for it", baskasiVar && baskasiGitti && geriAlindi());
         temiz();
+        denemeBurada = false;
+        denemeVar = true; // of another program, and it stays
+        haberVer(3, L"x", L"y", HB_SONUC);
+        goster();
+        haberGeri(HB_SONUC, 3);
+        haberCekBak(haberGosterAn + 999);
+        const bool halaVar = haberGec && !geriAlindi();
+        haberCekBak(haberGosterAn + 1000);
+        bak("and if that one stays: ours is taken back a second after Windows has said that it shows it", halaVar && !haberGec && geriAlindi());
+        temiz();
         denemeVar = false;
         denemeBurada = false;
         haberVer(3, L"x", L"y", HB_SONUC);
@@ -4074,11 +4103,20 @@ static int kendiniDene(const std::wstring& yol) {
         goster();
         haberGeri(HB_SONUC, 3);
         const bool sirada = !haberVar && haberSira.size() == 1 && !geriAlindi();
-        const ULONGLONG an = GetTickCount64();
-        const bool sonraki = bekle([] { return haberVar; });
-        const ULONGLONG gecti = GetTickCount64() - an;
+        const bool sonraki = bekle([] { return !haberGec; }) && haberVar; // at once, not with the next look of the clock (haberBak)
+        const ULONGLONG gecti = GetTickCount64() - haberGosterAn;
         denemeBurada = true;
-        bak("it never comes: after a second, and then the next one is given", sirada && sonraki && hedef() == 2 && gecti >= 700 && gecti < 4000);
+        bak("it never comes: after a second, and then the next one is given", sirada && sonraki && hedef() == 2 && gecti >= 1000);
+        temiz();
+        denemeBurada = false;
+        haberVer(3, L"x", L"y", HB_SONUC);
+        haberVer(2, L"x", L"next");
+        goster();
+        haberGeri(HB_SONUC, 3);
+        const bool bekliyor = haberGec && !haberVar;
+        haberBak(haberGosterAn + 1000);
+        denemeBurada = true;
+        bak("the same if the timer that looks were not there: the clock does it", bekliyor && !haberGec && hedef() == 2);
         temiz();
         haberVer(3, L"x", L"y");
         goster();

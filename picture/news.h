@@ -334,7 +334,7 @@ static void haberIleri() { // the next one, if none is on the screen
     haberAn = an;
     return;
   }
-  if (vardi) haberYerSay[haberYer(once)]++;
+  if (vardi || haberGec) haberYerSay[haberYer(once)]++; // haberGec: taken back before Windows had shown it. Nothing empty was sent for it, and it can stand in the list
   haberSessiz = haberGec = false;
   haberBu.menude = true; // if it is ever given again
   // haberBakis stays: accepted is not shown, and until then the one before it can be what stands there (haberTiklandi, haberKaldir). Which of two Windows shows it does not say: the next to come is taken for this one
@@ -349,6 +349,7 @@ static void haberYeniden() { // the icon was put there again: what stood on the 
   if (Haber h; haberSessizAl(h)) haberSira.insert(haberSira.begin(), h);
   haberIleri();
 }
+static void haberCekBak(ULONGLONG simdi);
 static void haberBak(ULONGLONG simdi) { // Windows does not always say that a notice is over, and in its quiet time it does not show one: that must not hold up the others
   if (haberVerildi && haberVar && !haberGoruldu && simdi - haberAn >= 20000) haberBorclu(true);
   if (haberVerildi && simdi - haberAn >= (!haberGoruldu ? 20000u : !haberSira.empty() && takasMi(haberSira[0]) ? 30000u : 300000u)) haberVerildi = false;
@@ -357,6 +358,7 @@ static void haberBak(ULONGLONG simdi) { // Windows does not always say that a no
     if (kutuBorc & (1 << n) && simdi - kutuDendi[n] >= KUTU_ARA) ne |= 1 << n;
   if (ne) kutuHaber(ne);
   haberBorcBak(simdi);
+  haberCekBak(simdi); // should its timer ever fail (haberSaatKur): the next one waits for it
   if (!tepsiVar && (haberSimge || !haberSira.empty()) && calisiyor) tepsiKoy();
   haberIleri();
 }
@@ -367,7 +369,6 @@ static bool haberDuruyor(int kutu, int oda) { // one of these waits, or was give
 // Windows shows a notice for as long as nobody moves the mouse, and it lies over the lowest rows of the icon's window and menu. So ours goes when one of them opens, and none comes until it is closed.
 // Nothing is lost: the row of a room says what is new there, and a result itself waits on. Not haberGeri: nothing was read. When nothing of ours is out, Windows is told nothing
 static void haberKaldir(ULONGLONG simdi);
-static void haberCekBak(ULONGLONG simdi);
 static void haberSaatKur() { // looks for what is to go, and for what was taken back
   if (!haberSaat) haberSaat = SetTimer(nullptr, 0, 20, [](HWND, UINT, UINT_PTR no, DWORD) { // it goes on in the loop of a menu too
     const bool gidecek = haberGec;
@@ -392,9 +393,9 @@ static void haberBosalt() {
   kayit("bildirim geri alindi: %d ms sonra, Windows gostermisti %d, kabul %d", (int)(GetTickCount64() - haberAn), (int)haberGoruldu, (int)oldu);
 }
 static bool haberBurada();
-// One that was taken back before it was on the screen stayed for good on Server 2022 (3 of 3; in one of them the icon had been put there anew, and it still stood there right after. Windows 10 itself was not tried), and Server 2025 says that it shows one up to 0.2 s before it does. So it goes when it is really there, or a second
+// One that is taken back before it is on the screen can stay for good on Server 2022 (Windows 10 itself was not tried), and Server 2025 says that it shows one up to 0.2 s before it does. So it goes when it is really there, or a second
 // after Windows has said so; and one that Windows shows only after the menu was closed goes then. Until Windows has said it nothing is sent: on Server 2022 the window of one that was taken back that
-// early outlived the icon (5 of 7, and none of 5 after Windows had said it; Server 2025 none of 12, 29.12.2026). So one can still be seen once in the few ms before Windows says it, and one that is never said to be shown ("do not disturb") can stand in the list of Windows until it comes up
+// early outlived the icon (5 of 7, and none of 5 after Windows had said it; Server 2025 none of 12, 29.12.2026). So one can still be seen once in the few ms before Windows says it, and one that is never said to be shown ("do not disturb") can stand in the list of Windows: until it comes up, or for good if another one is given before that (haberYerSay)
 static void haberCekBak(ULONGLONG simdi) {
   if (haberGec && haberGoruldu && (simdi - haberGosterAn >= 1000 || haberBurada())) haberBosalt();
 }
@@ -780,7 +781,7 @@ static bool haberTiklandi(UINT ne) { // true: a room or the swap desk was opened
   const Sayan secim(secimSuruyor);
   Haber h = haberVar ? haberBu : Haber{};
   if (!haberVerildi) { // in the list of Windows, which does not say which one: it is known only if all that can stand there lead to the same place
-    const int yer = haberYerler() | (haberVar ? 1 << haberYer(haberBu) : 0);
+    const int yer = haberYerler() | (haberVar || haberGec ? 1 << haberYer(haberBu) : 0);
     auto kayip = [&](const Haber& s) { return s.kez && 1 << haberYer(s) == yer; };
     if (!haberVar && !(yer & (yer - 1)) && std::none_of(haberSira.begin(), haberSira.end(), kayip) && std::none_of(haberBorc.begin(), haberBorc.end(), kayip))
       for (int& n : haberYerSay) n = std::max(0, n - 1); // one that was only followed by another: that place alone has any
